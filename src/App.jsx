@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v153 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v154 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -28,7 +28,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v153";
+const APP_VERSION = "v154";
 
 // ── Анімації (v146) ──────────────────────────────────────────────────
 // Сторінка поїздки виїжджає знизу, головний екран і вкладки з'являються
@@ -156,15 +156,71 @@ async function swVersion() {
 // ── Вхід через Telegram (v146) ────────────────────────────────────────
 // Застосунок — лише для учасників Telegram-групи. Сервер (api/tg.js)
 // видає телефону підписаний квиток, коли людина натисне «Start» у боті й
-// Telegram підтвердить, що вона в групі; далі раз на добу звіряє, чи ще
-// там. Немає бота у Vercel — перевірки немає, усе як до v146.
+// Telegram підтвердить, що вона в групі; далі не рідше ніж раз на 3 години
+// звіряє, чи ще там. З v154 (g5) вхід діє на одному пристрої: бот питає
+// «Так / Ні», а вхід на новому пристрої закриває попередній. Немає бота у
+// Vercel — перевірки немає, усе як до v146.
 const TG_KEY = "tropa_tg";             // { token, okAt, name, admin }
 const TG_GATE_KEY = "tropa_tg_gate";   // "1" — сервер казав, що перевірка ввімкнена
 const TG_LINK_KEY = "tropa_tg_link";   // яку push-підписку вже прив'язали і коли
 const TG_GRACE_DAYS = 14;              // без зв'язку пускаємо з квитком стільки днів
 const TG_PEND_KEY = "tropa_tg_pending"; // код, з яким людина пішла в Telegram (на випадок, якщо телефон закриє застосунок)
+// v154 (api/tg.js g5): вхід — один пристрій на учасника.
+const TG_DEV_KEY = "tropa_tg_dev";       // відбиток цього пристрою: код входу сервер видає лише йому
+const TG_MOVED_KEY = "tropa_tg_moved";   // { device, at } — вхід перенесли на інший пристрій (показати чому)
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* приватний режим */ } };
+// Відбиток пристрою — випадковий, створюється раз і лежить лише тут. Сервер
+// зберігає не його, а хеш. Немає сховища (приватний режим) — без відбитка:
+// тоді сервер видасть квиток лише раз.
+function tgDev() {
+  const old = lsGet(TG_DEV_KEY);
+  if (old && /^[A-Za-z0-9_-]{16,64}$/.test(old)) return old;
+  let v = "";
+  try {
+    const b = new Uint8Array(18);
+    crypto.getRandomValues(b);
+    v = btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  } catch { return ""; }
+  lsSet(TG_DEV_KEY, v);
+  return lsGet(TG_DEV_KEY) === v ? v : "";
+}
+// Назва пристрою для питання в боті: «ОС|браузер|1», де 1 — застосунок,
+// відкритий з іконки на екрані (на iPhone це окремий «пристрій» від Safari).
+function tgDeviceInfo() {
+  try {
+    const ua = navigator.userAgent || "";
+    const touchMac = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+    const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || touchMac ? "iPad" : /Android/.test(ua) ? "Android"
+      : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "Chromebook" : /Macintosh|Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+    const b0 = browserName();
+    const br = b0 === "браузер" ? "" : b0 === "Microsoft Edge" ? "Edge" : b0;
+    const app = (typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+    return `${os}|${br}|${app ? 1 : 0}`;
+  } catch { return ""; }
+}
+const isIosBrowser = () => {
+  try {
+    const ua = navigator.userAgent || "";
+    const ios = /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const app = (typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+    return ios && !app;
+  } catch { return false; }
+};
+const DEV_APP_WORD = { uk: "застосунок з іконки", en: "home-screen app", de: "App vom Startbildschirm", ru: "приложение с иконки" };
+function devLabel(c, lang) {
+  const [os = "", br = "", a = ""] = String(c || "").split("|");
+  return [os, a === "1" ? (DEV_APP_WORD[lang] || DEV_APP_WORD.uk) : br].filter(Boolean).join(" · ");
+}
+// «01.12, 13:20» за берлінським часом.
+function tgWhen(iso) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+    return `${p.day}.${p.month}, ${p.hour}:${p.minute}`;
+  } catch { return ""; }
+}
 const tgLoad = () => { try { const v = JSON.parse(lsGet(TG_KEY) || "null"); return v && typeof v.token === "string" ? v : null; } catch { return null; } };
 const tgSave = (v) => lsSet(TG_KEY, v ? JSON.stringify(v) : null);
 async function tgApi(body, ms = 10000) {
@@ -1271,6 +1327,18 @@ const T = {
   tgTryAgain: { uk: "Спробувати ще раз", en: "Try again", de: "Erneut versuchen", ru: "Попробовать ещё раз" },
   tgOrg: { uk: "Я організатор", en: "I'm the organiser", de: "Ich organisiere", ru: "Я организатор" },
   tgPinBad: { uk: "PIN не підійшов.", en: "Wrong PIN.", de: "Falsche PIN.", ru: "PIN не подошёл." },
+  // v154: вхід — один пристрій на учасника, з підтвердженням у боті.
+  tgHint2: { uk: "Відкриється Telegram — натисни там «Start» (або «Почати»), потім «Так» і повертайся сюди.", en: "Telegram will open — tap “Start” there, then “Yes”, and come back here.", de: "Telegram öffnet sich — dort „Start“ und dann „Ja“ tippen und hierher zurückkehren.", ru: "Откроется Telegram — нажми там «Start» (или «Начать»), потом «Да» и возвращайся сюда." },
+  tgWaitHint2: { uk: "Натисни «Start» у боті {b}, потім «Так» — і повернись сюди: вхід відкриється сам.", en: "Tap “Start” in the bot {b}, then “Yes” — and come back: you'll be signed in automatically.", de: "Im Bot {b} „Start“ und dann „Ja“ tippen — und zurückkehren: die Anmeldung erfolgt automatisch.", ru: "Нажми «Start» в боте {b}, потом «Да» — и вернись сюда: вход откроется сам." },
+  tgConfirm: { uk: "Підтверди вхід у Telegram", en: "Confirm in Telegram", de: "In Telegram bestätigen", ru: "Подтверди вход в Telegram" },
+  tgConfirmHint: { uk: "Бот питає, чи це ти. Натисни там «Так» — і повертайся сюди.", en: "The bot is asking if it's you. Tap “Yes” there and come back here.", de: "Der Bot fragt, ob du es bist. Tippe dort auf „Ja“ und komm zurück.", ru: "Бот спрашивает, ты ли это. Нажми там «Да» — и возвращайся сюда." },
+  tgDeclined: { uk: "Вхід не підтверджено в Telegram — тут застосунок лишився зачиненим.", en: "The sign-in wasn't confirmed in Telegram, so the app stays closed here.", de: "Die Anmeldung wurde in Telegram nicht bestätigt — die App bleibt hier geschlossen.", ru: "Вход не подтверждён в Telegram — здесь приложение осталось закрытым." },
+  tgOneDevice: { uk: "Вхід діє на одному пристрої: увійдеш на іншому — тут застосунок вийде.", en: "Your sign-in works on one device: signing in on another one signs you out here.", de: "Die Anmeldung gilt für ein Gerät: Meldest du dich woanders an, wirst du hier abgemeldet.", ru: "Вход действует на одном устройстве: войдёшь на другом — здесь приложение выйдет." },
+  tgIosIcon: { uk: "Tropa Club уже є на екрані твого телефона? Відкрий його з іконки: вхід діє на одному пристрої, і тут він закрив би застосунок на іконці.", en: "Already have Tropa Club on your home screen? Open it from the icon: your sign-in works on one device, and signing in here would sign out the icon app.", de: "Tropa Club schon auf dem Startbildschirm? Öffne die App über das Symbol: Die Anmeldung gilt für ein Gerät, eine Anmeldung hier würde die App am Symbol abmelden.", ru: "Tropa Club уже есть на экране телефона? Открой его с иконки: вход действует на одном устройстве, и здесь он закрыл бы приложение на иконке." },
+  tgMovedTitle: { uk: "Вхід перенесено на інший пристрій", en: "Signed in on another device", de: "Auf einem anderen Gerät angemeldet", ru: "Вход перенесён на другое устройство" },
+  tgMovedText: { uk: "Твій Telegram увійшов у Tropa Club на іншому пристрої{d}, а застосунок працює лише на одному. Щоб користуватися тут — увійди знову: бот спитає, чи перенести вхід сюди.", en: "Your Telegram signed in to Tropa Club on another device{d}, and the app works on one device only. To use it here, sign in again — the bot will ask whether to move your sign-in here.", de: "Dein Telegram hat sich auf einem anderen Gerät bei Tropa Club angemeldet{d}, und die App funktioniert nur auf einem Gerät. Um sie hier zu nutzen, melde dich erneut an — der Bot fragt, ob die Anmeldung hierher wechseln soll.", ru: "Твой Telegram вошёл в Tropa Club на другом устройстве{d}, а приложение работает только на одном. Чтобы пользоваться здесь — войди снова: бот спросит, перенести ли вход сюда." },
+  tgReloginTitle: { uk: "Увійди ще раз", en: "Please sign in again", de: "Bitte erneut anmelden", ru: "Войди ещё раз" },
+  tgReloginText: { uk: "Вхід на цьому пристрої закінчився. Натисни «Увійти через Telegram» — це хвилина.", en: "Your sign-in on this device has ended. Tap “Sign in with Telegram” — it takes a minute.", de: "Deine Anmeldung auf diesem Gerät ist beendet. Tippe auf „Mit Telegram anmelden“ — das dauert eine Minute.", ru: "Вход на этом устройстве закончился. Нажми «Войти через Telegram» — это минута." },
   archiveTrip: { uk: "В архів", en: "Archive", de: "Archivieren", ru: "В архив" },
   unarchiveTrip: { uk: "Повернути з архіву", en: "Restore from archive", de: "Aus dem Archiv holen", ru: "Вернуть из архива" },
   restoreShort: { uk: "Повернути", en: "Restore", de: "Zurückholen", ru: "Вернуть" },
@@ -1618,15 +1686,15 @@ function berlinNow() {
   f.formatToParts(new Date()).forEach((x) => { p[x.type] = x.value; });
   return { date: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) };
 }
-// ── Новорічний сезон (v150; кінець — v151) ───────────────────────────
-// Сніг і шапочка над «T» у назві — з 20 листопада до 1 січня включно за
-// берлінським часом: 2 січня о 00:00 зникають самі (так попросив
-// організатор 21.11; у v150 було до 14 січня). Щороку — нічого не треба
-// прибирати вручну. Застосунок перемальовується щохвилини, тож і
-// відкритий опівночі він прибере сніг протягом хвилини.
+// ── Новорічний сезон (v150; кінець — v154) ───────────────────────────
+// Сніг і шапочка над «T» у назві — з 20 листопада до 3 січня включно за
+// берлінським часом: 4 січня о 00:00 зникають самі (так попросив
+// організатор 01.12; у v151 — до 1 січня, у v150 — до 14 січня). Щороку —
+// нічого не треба прибирати вручну. Застосунок перемальовується щохвилини,
+// тож і відкритий опівночі він прибере сніг протягом хвилини.
 function xmasSeason() {
   const md = berlinNow().date.slice(5);   // «MM-DD»
-  return md >= "11-20" || md <= "01-01";
+  return md >= "11-20" || md <= "01-03";
 }
 // Сніжинки: розкладка одна на весь показ (не стрибає при оновленнях
 // екрана). Дрібні — далекі: повільні й прозоріші; великі — ближчі.
@@ -4849,8 +4917,10 @@ function TgGate({ why, onIn, lang, setLang }) {
   const pend0 = useMemo(() => {
     try { const v = JSON.parse(lsGet(TG_PEND_KEY) || "null"); return v && v.nonce && Date.now() - Number(v.at || 0) < 25 * 60000 ? v : null; } catch { return null; }
   }, []);
-  const [prep, setPrep] = useState(pend0);      // { nonce, link, bot, group, join, at } — для кнопки
-  const [phase, setPhase] = useState(pend0 ? "wait" : "idle");   // idle | wait | no | error
+  const [prep, setPrep] = useState(pend0);      // { nonce, link, bot, group, join, at, devices } — для кнопки
+  const [phase, setPhase] = useState(pend0 ? "wait" : "idle");   // idle | wait | no | error | declined
+  // v154: бот уже спитав «Увійти на цьому пристрої?» — чекаємо «Так».
+  const [confirming, setConfirming] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [err, setErr] = useState("");
   const [orgOpen, setOrgOpen] = useState(false);
@@ -4872,7 +4942,9 @@ function TgGate({ why, onIn, lang, setLang }) {
   const begin = useCallback(async () => {
     const my = ++seq.current;
     setErr(""); setPreparing(true);
-    const r = await tgApi({ action: "begin" });
+    // v154: відбиток пристрою — код входу сервер видасть лише цьому пристрою;
+    // назва — щоб бот спитав «Увійти на пристрої «Android · Chrome»?».
+    const r = await tgApi({ action: "begin", dev: tgDev(), device: tgDeviceInfo() });
     if (!alive.current || my !== seq.current) return null;
     setPreparing(false);
     if (r.status === 200 && r.j.gate === false) { onInRef.current(null); return null; }
@@ -4881,12 +4953,12 @@ function TgGate({ why, onIn, lang, setLang }) {
       setPhase((ph) => (ph === "wait" ? ph : "error"));
       return null;
     }
-    const p = { nonce: r.j.nonce, link: r.j.link, bot: r.j.bot, group: r.j.group, join: r.j.join, at: Date.now() };
+    const p = { nonce: r.j.nonce, link: r.j.link, bot: r.j.bot, group: r.j.group, join: r.j.join, at: Date.now(), devices: Number(r.j.devices) || 0 };
     setPrep(p);
     return p;
   }, []);
   useEffect(() => { if (!pend0) begin(); }, [begin, pend0]);
-  const stopWaiting = () => { waitRef.current = null; lsSet(TG_PEND_KEY, null); };
+  const stopWaiting = () => { waitRef.current = null; lsSet(TG_PEND_KEY, null); setConfirming(false); };
   // Чекаємо підтвердження того коду, з яким людина пішла в Telegram.
   useEffect(() => {
     if (phase !== "wait") return undefined;
@@ -4895,15 +4967,20 @@ function TgGate({ why, onIn, lang, setLang }) {
       const w = waitRef.current;
       if (stop || !w) return;
       if (Date.now() - w.at > 30 * 60000) { stopWaiting(); setPhase("idle"); begin(); return; }
-      const r = await tgApi({ action: "poll", nonce: w.nonce }, 8000);
+      const r = await tgApi({ action: "poll", nonce: w.nonce, dev: tgDev() }, 8000);
       if (stop || !alive.current || waitRef.current !== w) return;
       if (r.status === 200 && r.j.state === "ok" && r.j.token) {
         tgSave({ token: r.j.token, name: r.j.name || "", okAt: Date.now() });
+        // Новий вхід: «перенесено» більше не показуємо, підписку на
+        // сповіщення прив'язуємо до нового входу відразу, а не завтра.
+        lsSet(TG_MOVED_KEY, null); lsSet(TG_LINK_KEY, null);
         lsSet(TG_GATE_KEY, "1"); stopWaiting();
         onInRef.current(null);
         return;
       }
       if (r.status === 200 && r.j.gate === false) { stopWaiting(); onInRef.current(null); return; }
+      if (r.status === 200 && r.j.state === "confirm") { setConfirming(true); return; }
+      if (r.status === 200 && r.j.state === "declined") { stopWaiting(); setPhase("declined"); return; }
       if (r.status === 200 && r.j.state === "no") { stopWaiting(); setPhase("no"); return; }
       if (r.status === 200 && r.j.state === "error") { stopWaiting(); setErr(t("tgErr")); setPhase("error"); return; }
       if (r.status === 200 && r.j.state === "expired") { stopWaiting(); setPhase("idle"); begin(); }
@@ -4938,9 +5015,15 @@ function TgGate({ why, onIn, lang, setLang }) {
     const r = await tgApi({ action: "pin", pin: pin.trim() });
     setPinBusy(false);
     if (r.status === 200 && r.j.gate === false) { onInRef.current(null); return; }
-    if (r.status === 200 && r.j.token) { tgSave({ token: r.j.token, admin: true, okAt: Date.now() }); lsSet(TG_GATE_KEY, "1"); stopWaiting(); onInRef.current(pin.trim()); return; }
+    if (r.status === 200 && r.j.token) { tgSave({ token: r.j.token, admin: true, okAt: Date.now() }); lsSet(TG_MOVED_KEY, null); lsSet(TG_GATE_KEY, "1"); stopWaiting(); onInRef.current(pin.trim()); return; }
     setPinErr(r.status === 403 ? t("tgPinBad") : t("tgOffline"));
   };
+  // v154: куди перенесли вхід (показуємо на екрані «Вхід перенесено…»).
+  const moved = useMemo(() => {
+    if (why !== "moved") return null;
+    try { const v = JSON.parse(lsGet(TG_MOVED_KEY) || "null"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+  }, [why]);
+  const movedWhere = moved ? [devLabel(moved.device, lang) && `«${devLabel(moved.device, lang)}»`, tgWhen(moved.at)].filter(Boolean).join(", ") : "";
   const g = (prep && prep.group) || "@tropa_club";
   const join = (prep && prep.join) || (g.startsWith("@") ? `https://t.me/${g.slice(1)}` : "");
   const TGBLUE = "#2AABEE";
@@ -4959,6 +5042,16 @@ function TgGate({ why, onIn, lang, setLang }) {
               <h2 style={{ margin: "0 0 6px", fontSize: 18, fontWeight: 800, color: C.rasp, lineHeight: 1.3 }}>{fillG(t("tgLeftTitle"), g)}</h2>
               <p style={{ margin: "0 0 16px", fontSize: 14, color: C.inkSoft, lineHeight: 1.55 }}>{t("tgLeftText")}</p>
             </>
+          ) : why === "moved" ? (
+            <div data-tg="moved">
+              <h2 style={{ margin: "0 0 6px", fontSize: 18, fontWeight: 800, color: C.rasp, lineHeight: 1.3 }}>{t("tgMovedTitle")}</h2>
+              <p style={{ margin: "0 0 16px", fontSize: 14, color: C.inkSoft, lineHeight: 1.55 }}>{t("tgMovedText").replace("{d}", movedWhere ? ` (${movedWhere})` : "")}</p>
+            </div>
+          ) : why === "relogin" ? (
+            <div data-tg="relogin">
+              <h2 style={{ margin: "0 0 6px", fontSize: 18, fontWeight: 800, color: C.ink, lineHeight: 1.3 }}>{t("tgReloginTitle")}</h2>
+              <p style={{ margin: "0 0 16px", fontSize: 14, color: C.inkSoft, lineHeight: 1.55 }}>{t("tgReloginText")}</p>
+            </div>
           ) : (
             <>
               <h2 style={{ margin: "0 0 6px", fontSize: 18, fontWeight: 800, color: C.ink, lineHeight: 1.3 }}>{t("tgTitle")}</h2>
@@ -4973,9 +5066,9 @@ function TgGate({ why, onIn, lang, setLang }) {
             <div data-tg="wait" className="tc-reveal">
               <div style={{ display: "flex", alignItems: "center", gap: 10, background: "#fff", borderRadius: 13, padding: "13px 14px", marginBottom: 10 }}>
                 <Loader2 size={20} color={TGBLUE} style={{ flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontSize: 14.5, fontWeight: 800, color: C.ink }}>{t("tgWait")}</div>
-                  <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2, lineHeight: 1.45 }}>{fillG(t("tgWaitHint"), g, prep && prep.bot)}</div>
+                <div data-tg={confirming ? "confirm" : undefined}>
+                  <div style={{ fontSize: 14.5, fontWeight: 800, color: C.ink }}>{confirming ? t("tgConfirm") : t("tgWait")}</div>
+                  <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2, lineHeight: 1.45 }}>{confirming ? t("tgConfirmHint") : fillG(t(prep && prep.devices ? "tgWaitHint2" : "tgWaitHint"), g, prep && prep.bot)}</div>
                 </div>
               </div>
               {prep && waitRef.current && prep.nonce === waitRef.current.nonce && (
@@ -4996,6 +5089,11 @@ function TgGate({ why, onIn, lang, setLang }) {
               )}
               <button onClick={() => { stopWaiting(); setPhase("idle"); begin(); }} style={{ ...bigBtn, background: "#fff", color: C.greenDark, border: `1.5px solid ${C.green}`, fontSize: 14, padding: "12px" }}>{t("tgRetry")}</button>
             </div>
+          ) : phase === "declined" ? (
+            <div data-tg="declined" className="tc-reveal">
+              <p style={{ margin: "0 0 12px", fontSize: 14, color: C.rasp, fontWeight: 700, lineHeight: 1.5 }}>{t("tgDeclined")}</p>
+              <button onClick={() => { stopWaiting(); setPhase("idle"); begin(); }} style={{ ...bigBtn, background: TGBLUE, color: "#fff" }}>{t("tgTryAgain")}</button>
+            </div>
           ) : (
             <>
               {phase === "error" && <p data-tg="error" style={{ margin: "0 0 12px", fontSize: 13, color: C.rasp, fontWeight: 600, lineHeight: 1.5 }}>{err || t("tgErr")}</p>}
@@ -5007,7 +5105,14 @@ function TgGate({ why, onIn, lang, setLang }) {
                   {prep && !preparing ? <Send size={18} /> : <Loader2 size={18} />} {prep && !preparing ? t("tgBtn") : t("tgPreparing")}
                 </a>
               )}
-              <p style={{ margin: "10px 2px 0", fontSize: 12.5, color: C.muted, lineHeight: 1.5, textAlign: "center" }}>{t("tgHint")}</p>
+              <p style={{ margin: "10px 2px 0", fontSize: 12.5, color: C.muted, lineHeight: 1.5, textAlign: "center" }}>{t(prep && prep.devices ? "tgHint2" : "tgHint")}</p>
+              {/* v154: вхід — на одному пристрої. На iPhone застосунок з іконки
+                  і браузер — різні «пристрої», тож там підказка інша. */}
+              {prep && prep.devices === 1 && (
+                <p data-tg="one-device" style={{ margin: "8px 2px 0", fontSize: 12, color: C.muted, lineHeight: 1.5, textAlign: "center" }}>
+                  {isIosBrowser() ? t("tgIosIcon") : t("tgOneDevice")}
+                </p>
+              )}
               {join && why !== "left" && (
                 <a href={join} target="_blank" rel="noopener noreferrer" style={{ display: "block", textAlign: "center", marginTop: 14, fontSize: 13, fontWeight: 700, color: C.greenDark }}>{fillG(t("tgJoin"), g)}</a>
               )}
@@ -5065,9 +5170,10 @@ function useTgGate() {
     if (TG_START && !startUsed.current) {
       startUsed.current = true;
       for (let k = 0; k < 4; k++) {
-        const r = await tgApi({ action: "poll", nonce: TG_START }, 8000);
+        const r = await tgApi({ action: "poll", nonce: TG_START, dev: tgDev() }, 8000);
         if (r.status === 200 && r.j.state === "ok" && r.j.token) {
           tgSave({ token: r.j.token, name: r.j.name || "", okAt: Date.now() });
+          lsSet(TG_MOVED_KEY, null); lsSet(TG_LINK_KEY, null);
           lsSet(TG_GATE_KEY, "1");
           setWhy(""); setState("in"); tgLinkCurrent();
           return;
@@ -5077,7 +5183,9 @@ function useTgGate() {
       }
     }
     const c = tgLoad();
-    const r = await tgApi(c ? { action: "check", token: c.token } : { action: "status" });
+    // v154: відбиток і назва пристрою — ними позначається вхід, який займає
+    // квиток, виданий до v154.
+    const r = await tgApi(c ? { action: "check", token: c.token, dev: tgDev(), device: tgDeviceInfo() } : { action: "status" });
     if (r.status === 404 || (r.status === 200 && r.j.gate === false)) { lsSet(TG_GATE_KEY, "0"); setState("open"); return; }
     if (r.status !== 200) {
       // Сервер не відповів: свій квиток пускає ще 14 днів; без квитка —
@@ -5090,9 +5198,21 @@ function useTgGate() {
     lsSet(TG_GATE_KEY, "1");
     if (c && r.j.ok) {
       tgSave({ ...c, okAt: Date.now(), name: r.j.name || c.name || "" });
+      lsSet(TG_MOVED_KEY, null);
       setWhy(""); setState("in"); tgLinkCurrent();
       return;
     }
+    // v154: вхід перенесли на інший пристрій або він закінчився — квиток
+    // тут більше не діє. Прибираємо його; на екрані входу — чому так.
+    // Сповіщення на цьому пристрої сервер уже вимкнув; позначку «сповіщення
+    // були ввімкнені» лишаємо: увійде тут знову — вони відновляться самі.
+    if (c && (r.j.reason === "moved" || r.j.reason === "relogin")) {
+      lsSet(TG_MOVED_KEY, r.j.reason === "moved" ? JSON.stringify({ device: String(r.j.device || ""), at: String(r.j.at || "") }) : null);
+      tgSave(null); lsSet(TG_LINK_KEY, null);
+      setWhy(r.j.reason); setState("locked");
+      return;
+    }
+    if (!c && lsGet(TG_MOVED_KEY)) { setWhy("moved"); setState("locked"); return; }
     // Квиток організатора відслужив свої 14 днів, а організатор саме в
     // своєму режимі (PIN у пам'яті) — поновлюємо мовчки, не викидаючи з
     // редактора (v147).
@@ -5159,6 +5279,21 @@ function TgAccessPanel({ pin }) {
     if (r.status === 200) { setInfo(r.j); setMsg(`Сповіщення вимкнено на телефонах: ${r.j.removed || 0}.`); }
     else setMsg(`Не вийшло: ${r.j.error || r.status}`);
   };
+  // v154: скільки пристроїв на одного учасника (1 — найсуворіше).
+  const devWord = (k) => (k === 1 ? "пристрій" : "пристрої");
+  const moreWho = (k) => (k - 1 === 1 ? "одну людину" : "двох людей");
+  const setLimit = async (k) => {
+    if (!info || !info.sess || !info.sess.on || info.sess.limit === k || busy) return;
+    const ask = k < info.sess.limit
+      ? `Залишити ${k} ${devWord(k)} на учасника?\n\nУ кого вхід відкрито на більшій кількості пристроїв, на найдавніше використаних застосунок попросить увійти знову.`
+      : `Дозволити вхід на ${k} пристроях одночасно?\n\nТак зручніше тим, хто має телефон і планшет, але учасник зможе пустити в застосунок ще ${moreWho(k)}.`;
+    if (!window.confirm(ask)) return;
+    setBusy(true); setMsg("");
+    const r = await tgApi({ action: "setlimit", pin, n: k });
+    setBusy(false);
+    if (r.status === 200) { setInfo({ ...info, sess: { on: true, limit: k } }); setMsg(`Збережено: ${k} ${devWord(k)} на учасника.`); }
+    else setMsg(`Не вийшло: ${r.j.error || r.status}`);
+  };
   const signOut = () => {
     if (!window.confirm("Вийти з Telegram на цьому телефоні? Застосунок покаже екран входу — так, як його бачать учасники.")) return;
     tgSave(null); lsSet(TG_LINK_KEY, null);
@@ -5204,6 +5339,31 @@ function TgAccessPanel({ pin }) {
               )}
               {row("Увійшли через Telegram", info.members != null ? info.members : "—")}
               {row("Вийшли з групи (без доступу)", info.left != null ? info.left : "—")}
+              {info.sess && !info.sess.on && (
+                <p data-tg="sess-off" style={{ margin: "8px 0 4px", fontSize: 12, color: C.yellowInk, background: C.yellowSoft, border: `1px solid ${C.yellow}`, borderRadius: 9, padding: "8px 10px", lineHeight: 1.5, fontWeight: 600 }}>
+                  «Один пристрій на учасника» ще не діє: {info.sess.why === "sql" ? "виконай supabase-v154.sql (Supabase → SQL Editor → New query → вставити файл → Run)." : "база не відповіла — натисни «Оновити»."} Поки що вхід працює, як раніше.
+                </p>
+              )}
+              {info.sess && info.sess.on && (
+                <div data-tg="limit" style={{ padding: "7px 0", borderBottom: `1px solid ${C.line}` }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                    <span style={{ fontSize: 12.5, color: C.muted }}>Пристроїв на одного учасника</span>
+                    <div style={{ display: "flex", gap: 5 }}>
+                      {[1, 2, 3].map((k) => (
+                        <button key={k} data-limit={k} onClick={() => setLimit(k)} disabled={busy} aria-pressed={info.sess.limit === k}
+                          style={{ minWidth: 36, border: `1.5px solid ${info.sess.limit === k ? C.green : C.line}`, background: info.sess.limit === k ? C.green : "#fff", color: info.sess.limit === k ? "#fff" : C.ink, borderRadius: 8, padding: "5px 0", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>{k}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <p style={{ margin: "6px 0 0", fontSize: 11.5, color: C.muted, lineHeight: 1.5 }}>
+                    {info.sess.limit === 1
+                      ? "Найсуворіше: вхід діє на одному пристрої. Увійти на іншому — означає вийти тут, тож позичити доступ не вийде."
+                      : `Вхід діє на ${info.sess.limit} пристроях одночасно: зручно для телефона й планшета, але так учасник може пустити ще ${moreWho(info.sess.limit)}.`}
+                  </p>
+                </div>
+              )}
+              {info.sess && info.sess.on && row("Відкритих входів зараз", info.active != null ? info.active : "—")}
+              {info.sess && info.sess.on && info.moves && info.moves.length > 0 && row("Часто переносять вхід (30 днів)", info.moves.map((m) => `${m.name} — ${m.n}`).join(", "))}
               {info.recent && info.recent.length > 0 && row("Останні", info.recent.join(", "))}
               {info.pushTotal != null && row("Телефонів зі сповіщеннями", info.pushTotal)}
               {info.pushTotal != null && row("— з входом через Telegram", info.pushLinked)}
