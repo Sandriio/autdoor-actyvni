@@ -1,4 +1,29 @@
-// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g4 ═══
+// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g5 ═══
+// g5 (v154) — ВХІД НЕ МОЖНА ПОЗИЧИТИ: один пристрій на учасника.
+//      Раніше не-учасник міг натиснути «Увійти» у своєму телефоні, переслати
+//      посилання знайомому з групи — і той, натиснувши «Start», відчиняв
+//      йому застосунок під своїм іменем. А один вхід діяв на скількох
+//      завгодно телефонах. Тепер:
+//      • Кожен вхід — окремий запис (таблиця tg_sessions), прив'язаний до
+//        пристрою. Одночасно діє не більше N входів на людину (за
+//        замовчуванням 1; організатор міняє 1 / 2 / 3 у панелі «Доступ через
+//        Telegram» — tg_settings). Новий вхід понад межу закриває найдавніше
+//        використаний: там застосунок просить увійти знову («moved»), а
+//        сповіщення на тому пристрої вимикаються.
+//      • Після «Start» бот питає: «Увійти на пристрої «Android · Chrome»?»
+//        або «Перенести вхід з «…» на «…»?» — кнопки «Так» / «Ні» і
+//        попередження не підтверджувати посилань, які надіслав хтось інший.
+//        Повторний вхід на тому самому пристрої — без питань.
+//      • Код входу видається лише пристрою, який його попросив (відбиток
+//        пристрою dev); без відбитка (старий застосунок) — лише один раз.
+//        Переслане посилання нікого не впустить.
+//      • Кодом, яким уже скористався один акаунт Telegram, інший не увійде.
+//      • Квитки, видані до v154, діють далі: перший, що озветься, займає
+//        вільне місце, решта — «вхід перенесено, увійди знову».
+//      • Хто вийшов із групи — його входи закриваються.
+//      • Членство звіряється не рідше ніж раз на 3 години (було 6).
+//      • Без supabase-v154.sql усе працює, як у g4; /api/tg і панель
+//        організатора кажуть «виконай supabase-v154.sql».
 // g4 (v149) — записуючи підписку на сповіщення (дія rpc, push_subscribe),
 //      сервер каже телефону, чи база вже знала цю підписку (заголовок
 //      X-Tropa-Push: known | new). Телефон, чию підписку сервер сповіщень
@@ -39,19 +64,22 @@
 //
 // ЯК ЦЕ ПРАЦЮЄ
 //  1. Людина відкриває застосунок і натискає «Увійти через Telegram».
-//     Застосунок бере тут одноразовий код (begin) і відкриває бота:
-//     t.me/<бот>?start=<код>.
+//     Застосунок бере тут одноразовий код (begin) разом із відбитком свого
+//     пристрою і відкриває бота: t.me/<бот>?start=<код>.
 //  2. Людина тисне «Start» у Telegram. Telegram надсилає це сюди
-//     (webhook). Сервер питає Telegram, чи людина в групі (getChatMember),
-//     і відповідає їй у боті: «Готово» або «спершу приєднайся до групи».
+//     (webhook). Сервер питає Telegram, чи людина в групі (getChatMember).
+//     Не в групі — бот пропонує приєднатися. У групі — бот питає «Увійти
+//     на пристрої …?» (g5), і людина натискає «Так».
 //  3. Застосунок, поки чекав, питав про свій код (poll) — і отримує
-//     підписаний квиток (token). Квиток лежить у телефоні; підробити його
-//     не можна (підпис ключем, виведеним із токена бота).
-//  4. При кожному відкритті застосунок показує квиток (check). Сервер раз
-//     на добу заново питає Telegram, чи людина ще в групі. Вийшла —
-//     доступ закрито, а сповіщення на її телефони більше не йдуть.
-//     Якщо бот — адміністратор групи, Telegram сам повідомляє про вихід
-//     (chat_member), і доступ закривається одразу.
+//     підписаний квиток (token) з номером входу. Квиток лежить у телефоні;
+//     підробити його не можна (підпис ключем, виведеним зі службового
+//     ключа бази).
+//  4. При кожному відкритті застосунок показує квиток (check). Сервер
+//     звіряє, чи цей вхід ще чинний (g5) і чи людина ще в групі — Telegram
+//     питає не рідше ніж раз на 3 години. Вийшла — доступ закрито, а
+//     сповіщення на її телефони більше не йдуть. Якщо бот — адміністратор
+//     групи, Telegram сам повідомляє про вихід (chat_member), і доступ
+//     закривається одразу.
 //
 // ЗМІННІ СЕРЕДОВИЩА (Vercel → Settings → Environment Variables)
 //  • TELEGRAM_BOT_TOKEN — токен бота від @BotFather. Живе ЛИШЕ тут.
@@ -61,18 +89,21 @@
 //  • TELEGRAM_GATE=off — тимчасово вимкнути перевірку, не видаляючи бота.
 //  • SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY,
 //    PUSH_SECRET, CRON_SECRET — ті самі, що вже є.
-// Потрібен supabase-v146.sql (таблиці tg_members, tg_logins, tg_devices).
+// Потрібен supabase-v146.sql (таблиці tg_members, tg_logins, tg_devices),
+// для «один пристрій на учасника» — ще supabase-v154.sql (tg_sessions,
+// tg_settings і нові стовпці).
 //
 // ДІЇ (POST { action })
 //   status            — чи ввімкнено перевірку (для застосунку без квитка)
-//   begin             — новий одноразовий код і посилання на бота
-//   poll { nonce }    — чи підтвердив Telegram цей код
-//   check { token }   — чи квиток дійсний і людина ще в групі
-//   link { token, endpoint } — прив'язати push-підписку телефона до людини
+//   begin { dev, device } — новий одноразовий код і посилання на бота
+//   poll { nonce, dev }   — чи підтвердив Telegram цей код
+//   check { token, dev, device } — чи квиток дійсний і людина ще в групі
+//   link { token, endpoint } — прив'язати push-підписку телефона до входу
 //   pin { pin }       — квиток організатора за PIN (без Telegram)
 //   admin { pin }     — зведення для організатора
+//   setlimit { pin, n } — скільки пристроїв на учасника (1–3; g5)
 //   cleanup { pin }   — вимкнути сповіщення телефонам без входу
-//   sweep { secret }  — щоденна звірка (кличе годинник push-cron)
+//   sweep { secret }  — звірка (кличе годинник push-cron)
 //   trips { token }   — поїздки для учасника (g2)
 //   rpc { fn, args, token } — функції бази від імені учасника: записи на
 //                       поїздки й підписка на сповіщення (g3, перелік RPC_MEMBER)
@@ -83,13 +114,16 @@ import crypto from "crypto";
 import zlib from "zlib";
 
 export const config = { maxDuration: 30 };
-export const VERSION = "g4";
+export const VERSION = "g5";
 
 const TG = "https://api.telegram.org";
 const NONCE_MIN = 30;            // код входу живе 30 хвилин
-const RECHECK_H = 6;             // членство звіряємо, якщо минуло 6+ годин (g2; було 20)
-const SWEEP_LIMIT = 40;          // скільки людей звіряє один виклик годинника (раз на годину)
+const RECHECK_H = 3;             // членство звіряємо, якщо минуло 3+ години (g5; було 6)
+const SWEEP_LIMIT = 40;          // скільки людей звіряє один виклик годинника
 const ADMIN_DAYS = 14;           // квиток організатора (за PIN) діє 14 днів; поновлюється з кожним входом за PIN (g3; було 180)
+const DEV_MAX = 3;               // межа «пристроїв на учасника» в панелі: від 1 до 3 (g5)
+const SESS_TOUCH_MIN = 10;       // «востаннє відкривав» записуємо не частіше (g5)
+const SESS_KEEP_DAYS = 60;       // закриті входи зберігаємо стільки — для «переносили вхід» у панелі (g5)
 const IN = ["creator", "administrator", "member"];
 // Функції бази, які застосунок кличе від імені учасника (g3). З
 // supabase-v147.sql публічний ключ їх не кличе — лише цей сервер (дія rpc).
@@ -127,11 +161,15 @@ const hookPath = (bot) => `/api/tg?h=${hookSecret(bot).slice(0, 10)}`;
 const clean = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 const nameOf = (u) => clean([u && u.first_name, u && u.last_name].filter(Boolean).join(" "), 60) || clean(u && u.username, 40) || "учасник";
 const NONCE_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const SID_RE = /^[A-Za-z0-9_-]{16,40}$/;     // номер входу (g5)
+const DEV_RE = /^[A-Za-z0-9_-]{16,64}$/;     // відбиток пристрою, як його надсилає застосунок (g5)
 const isIn = (st) => IN.includes(st) || st === "restricted";
+const nowIso = () => new Date().toISOString();
 
 // ── Квиток ──────────────────────────────────────────────────────────
 // { u: номер у Telegram (0 — організатор за PIN), n: ім'я, t: коли,
-//   a: 1 — організатор, e: до коли діє (лише в організатора) }
+//   s: номер входу (g5; у квитках до v154 немає), a: 1 — організатор,
+//   e: до коли діє (лише в організатора) }
 export function signToken(secret, payload) {
   const body = b64u(JSON.stringify(payload));
   const sig = b64u(crypto.createHmac("sha256", sessionKey(secret)).update(body).digest());
@@ -155,8 +193,61 @@ export function readToken(secret, token) {
     }
     const uid = Number(p.u);
     if (!Number.isSafeInteger(uid) || uid <= 0) return null;
-    return { admin: false, uid, name: clean(p.n, 60) };
+    const s = typeof p.s === "string" && SID_RE.test(p.s) ? p.s : "";
+    return { admin: false, uid, name: clean(p.n, 60), s };
   } catch { return null; }
+}
+// g5: номер входу для квитка, виданого до v154 (у ньому немає s). Для того
+// самого квитка — завжди той самий: так старий квиток займає місце лише раз.
+export const legacySid = (token) => `L${crypto.createHash("sha256").update(`tropa-legacy|${String(token)}`).digest("hex").slice(0, 23)}`;
+// Відбиток пристрою зберігаємо не як є, а його хеш.
+export const devHash = (dev) => crypto.createHash("sha256").update(`tropa-dev|${String(dev)}`).digest("base64url").slice(0, 32);
+const newSid = () => b64u(crypto.randomBytes(15));
+
+// ── Пристрій: коротко «ОС|браузер|1», де 1 — застосунок з іконки (g5) ──
+const DEV_PART = /[^A-Za-z0-9 ._-]/g;
+export function devNorm(v) {
+  const s = String(v == null ? "" : v);
+  if (!s || s.length > 80) return "";
+  const [os = "", br = "", a = "0"] = s.split("|");
+  const o = os.replace(DEV_PART, "").trim().slice(0, 20);
+  const b = br.replace(DEV_PART, "").trim().slice(0, 24);
+  if (!o && !b) return "";
+  return `${o}|${b}|${a === "1" ? "1" : "0"}`;
+}
+// Старий застосунок назви пристрою не надсилає — беремо з браузера.
+export function uaDevice(ua) {
+  const u = String(ua || "");
+  const os = /iPhone/.test(u) ? "iPhone" : /iPad/.test(u) ? "iPad" : /Android/.test(u) ? "Android" : /Windows/.test(u) ? "Windows"
+    : /CrOS/.test(u) ? "Chromebook" : /Macintosh|Mac OS X/.test(u) ? "Mac" : /Linux/.test(u) ? "Linux" : "";
+  const br = /SamsungBrowser/.test(u) ? "Samsung Internet" : /EdgA|EdgiOS|Edg\//.test(u) ? "Edge" : /OPR\/|Opera/.test(u) ? "Opera"
+    : /Firefox|FxiOS/.test(u) ? "Firefox" : /CriOS|Chrome/.test(u) ? "Chrome" : /Safari/.test(u) ? "Safari" : "";
+  return os || br ? `${os}|${br}|0` : "";
+}
+const DEV_WORDS = {
+  uk: { app: "застосунок з іконки", none: "пристрій без назви" },
+  en: { app: "home-screen app", none: "unnamed device" },
+  ru: { app: "приложение с иконки", none: "устройство без названия" },
+};
+export function devFmt(c, lang = "uk") {
+  const W = DEV_WORDS[lang] || DEV_WORDS.uk;
+  const [os = "", br = "", a = ""] = String(c || "").split("|");
+  return [os, a === "1" ? W.app : br].filter(Boolean).join(" · ") || W.none;
+}
+const devOs = (c) => String(c || "").split("|")[0] || "";
+const devApp = (c) => String(c || "").split("|")[2] === "1";
+// «сьогодні о 12:10», «вчора о 18:20», «28.11 о 09:15» — за берлінським часом.
+const WHEN = { uk: ["сьогодні о", "вчора о", "о"], en: ["today at", "yesterday at", "at"], ru: ["сегодня в", "вчера в", "в"] };
+export function whenTxt(iso, lang = "uk", nowMs = Date.now()) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  const W = WHEN[lang] || WHEN.uk;
+  const parts = (x) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(x).map((p) => [p.type, p.value]));
+  const a = parts(d), n = parts(new Date(nowMs)), y = parts(new Date(nowMs - 86400000));
+  const hm = `${a.hour}:${a.minute}`;
+  if (a.day === n.day && a.month === n.month) return `${W[0]} ${hm}`;
+  if (a.day === y.day && a.month === y.month) return `${W[1]} ${hm}`;
+  return `${a.day}.${a.month} ${W[2]} ${hm}`;
 }
 
 // ── Telegram ────────────────────────────────────────────────────────
@@ -214,7 +305,7 @@ let HOOK_DONE = false;
 // TELEGRAM_GATE=off, відсутність бота чи таблиць входу у базі.
 // Відповідь пам'ятаємо 10 хвилин (невдалу чи вимушену — 2).
 let READY = null;
-export function resetReady() { READY = null; BOT_ME = null; HOOK_DONE = false; SEEN.clear(); }
+export function resetReady() { READY = null; BOT_ME = null; HOOK_DONE = false; SEEN.clear(); SESS = null; }
 async function ready(C, E) {
   if (READY && READY.bot === C.bot && Date.now() - READY.at < (READY.ok ? 600000 : 120000)) return READY;
   let why = "";
@@ -256,6 +347,8 @@ async function ready(C, E) {
 const isProd = () => !process.env.VERCEL_ENV || process.env.VERCEL_ENV === "production";
 // Webhook — адреса, куди Telegram шле «Start». Ставимо лише з основної
 // адреси сайту: тестова збірка Vercel не має перехоплювати бота.
+// g5: ще й натискання кнопок «Так» / «Ні» (callback_query).
+const HOOK_UPDATES = ["message", "chat_member", "callback_query"];
 async function ensureHook(bot) {
   if (!isProd()) return { ok: false, why: "не основна збірка" };
   const want = appUrl(hookPath(bot));
@@ -263,8 +356,8 @@ async function ensureHook(bot) {
   if (info && info.net) return { ok: false, net: true, why: "Telegram не відповів" };
   const cur = info && info.ok && info.result ? info.result : null;
   const updates = cur && Array.isArray(cur.allowed_updates) ? cur.allowed_updates : [];
-  if (cur && cur.url === want && updates.includes("chat_member")) return { ok: true, set: false };
-  const j = await tgCall(bot, "setWebhook", { url: want, secret_token: hookSecret(bot), allowed_updates: ["message", "chat_member"], drop_pending_updates: true }, 8000);
+  if (cur && cur.url === want && HOOK_UPDATES.every((u) => updates.includes(u))) return { ok: true, set: false };
+  const j = await tgCall(bot, "setWebhook", { url: want, secret_token: hookSecret(bot), allowed_updates: HOOK_UPDATES, drop_pending_updates: true }, 8000);
   return j && j.ok ? { ok: true, set: true } : { ok: false, net: Boolean(j && j.net), why: clean(j && j.description, 120) };
 }
 
@@ -299,9 +392,117 @@ const isMissingTable = (e) => Boolean(e) && e.status === 404
   && /tg_(members|logins|devices)/.test(`${e.message || ""} ${e.body || ""}`)
   && /"code"\s*:\s*"(PGRST205|42P01)"/.test(String(e.body || ""));
 const setupHint = (e) => (isMissingTable(e) ? "у базі немає таблиць входу — виконай supabase-v146.sql" : "");
+// g5: немає таблиці чи стовпця з supabase-v154.sql.
+const isMissingV154 = (e) => Boolean(e) && (e.status === 400 || e.status === 404)
+  && /"code"\s*:\s*"(42703|42P01|PGRST204|PGRST205)"/.test(String(e.body || ""));
+
+// ── Входи (g5): один пристрій на учасника ───────────────────────────
+// SESS — чи виконано supabase-v154.sql і скільки пристроїв дозволено.
+// Пам'ятаємо хвилину. Таблиць немає — працюємо, як g4. Інший збій бази
+// не вимикає входів, які вже діяли на цьому сервері.
+let SESS = null;
+export async function sessInfo(E, force = false) {
+  if (!force && SESS && Date.now() - SESS.at < (SESS.ok ? 60000 : 30000)) return SESS;
+  try {
+    const got = await Promise.all([
+      db(E, "GET", "tg_settings?key=eq.devices&select=value"),
+      db(E, "GET", "tg_sessions?select=sid&limit=1"),
+      db(E, "GET", "tg_logins?select=dev,device,sid&limit=1"),
+      db(E, "GET", "tg_devices?select=sid&limit=1"),
+    ]);
+    const v = parseInt(String((got[0] && got[0][0] && got[0][0].value) || "1"), 10);
+    SESS = { ok: true, limit: Math.min(DEV_MAX, Math.max(1, Number.isFinite(v) ? v : 1)), at: Date.now() };
+  } catch (e) {
+    if (!isMissingV154(e) && SESS && SESS.ok) { SESS = { ...SESS, at: Date.now() - 30000 }; return SESS; }
+    SESS = { ok: false, limit: 0, at: Date.now(), why: isMissingV154(e) ? "sql" : "db" };
+  }
+  return SESS;
+}
+const SESS_COLS = "sid,uid,dev,device,created_at,last_seen,ended_at,ended_why";
+// Входи людини: чинні (найновіші спершу) і — якщо заданий — сам вхід sid,
+// навіть закритий.
+async function sessRows(E, uid, sid) {
+  const f = sid && SID_RE.test(sid) ? `or=(ended_at.is.null,sid.eq.${sid})` : "ended_at=is.null";
+  return (await db(E, "GET", `tg_sessions?uid=eq.${uid}&${f}&select=${SESS_COLS}&order=created_at.desc`)) || [];
+}
+async function endSids(E, sids, why) {
+  const list = (sids || []).filter((s) => SID_RE.test(String(s || "")));
+  if (!list.length) return;
+  await db(E, "PATCH", `tg_sessions?sid=in.(${list.join(",")})&ended_at=is.null`, { ended_at: nowIso(), ended_why: why });
+}
+async function endAll(E, uid, why) {
+  await db(E, "PATCH", `tg_sessions?uid=eq.${uid}&ended_at=is.null`, { ended_at: nowIso(), ended_why: why });
+}
+// Що станеться з чинними входами, якщо цей пристрій (відбиток devH) увійде:
+// той самий пристрій — замінюється; з решти лишаються (межа − 1) найсвіжіше
+// використаних, інші закриваються.
+function plan(act, limit, devH) {
+  const same = devH ? act.filter((x) => x.dev && x.dev === devH) : [];
+  const others = act.filter((x) => !same.includes(x)).sort((a, b) => new Date(b.last_seen) - new Date(a.last_seen));
+  const room = Math.max(0, limit - 1);
+  return { same, keep: others.slice(0, room), gone: others.slice(room) };
+}
+async function dropEndpoints(E, eps) {
+  let n = 0;
+  for (const ep of eps) {
+    try { await rpc(E, "push_unsubscribe", { p_endpoint: ep }, E.anon || E.svc); n++; } catch { continue; }   // наступного разу
+    try { await db(E, "DELETE", `tg_devices?endpoint=eq.${encodeURIComponent(ep)}`); } catch { /* */ }
+  }
+  return n;
+}
+// Push-підписки людини, що не належать жодному з її чинних входів, вимикаємо.
+async function syncDevices(E, uid, keepSids) {
+  const keep = new Set((keepSids || []).filter(Boolean));
+  let rows = [];
+  try { rows = (await db(E, "GET", `tg_devices?uid=eq.${uid}&select=endpoint,sid`)) || []; } catch { return 0; }
+  return dropEndpoints(E, rows.filter((r) => !keep.has(String(r.sid || ""))).map((r) => r.endpoint));
+}
+async function linkDevice(E, endpoint, uid, sid) {
+  const S = await sessInfo(E);
+  const row = { endpoint, uid, linked_at: nowIso() };
+  if (S.ok) row.sid = sid && SID_RE.test(sid) ? sid : null;
+  await upsert(E, "tg_devices", [row], "endpoint");
+}
+// Код входу береться в роботу лише раз: два натискання «Так» поспіль чи два
+// сервери водночас не відкриють двох входів.
+async function takeLogin(E, nonce, from) {
+  const got = await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}&state=in.(${from.join(",")})`, { state: "busy" }, { Prefer: "return=representation" });
+  return Array.isArray(got) && got.length > 0;
+}
+// Відкрити вхід: новий запис, код — «ok» з номером входу, зайві входи —
+// закрити, їхні сповіщення — вимкнути. Збій — код повертається в стан
+// back (людина може натиснути ще раз).
+async function approve(E, S, row, uid, name, back) {
+  let act;
+  try { act = await sessRows(E, uid, ""); }
+  catch (e) { await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(row.nonce)}`, { state: back }).catch(() => {}); throw e; }
+  const { same, keep, gone } = plan(act, S.limit, row.dev);
+  const sid = newSid();
+  const now = nowIso();
+  try {
+    await db(E, "POST", "tg_sessions", [{ sid, uid, dev: row.dev || "", device: row.device || "", created_at: now, last_seen: now }], { Prefer: "return=minimal" });
+  } catch (e) {
+    await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(row.nonce)}`, { state: back }).catch(() => {});
+    throw e;
+  }
+  try {
+    await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(row.nonce)}`, { state: "ok", uid, name, sid, reason: "", done_at: now });
+  } catch (e) {
+    await endSids(E, [sid], "error").catch(() => {});
+    await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(row.nonce)}`, { state: back }).catch(() => {});
+    throw e;
+  }
+  // Далі — прибирання. Не вдалось — звірка квитка доробить сама: зайвий
+  // вхід понад межу закривається при першому ж його показі.
+  if (same.length) await endSids(E, same.map((x) => x.sid), "relogin").catch(() => {});
+  if (gone.length) await endSids(E, gone.map((x) => x.sid), "moved").catch(() => {});
+  seenDrop(uid);
+  await syncDevices(E, uid, [sid, ...keep.map((x) => x.sid)]).catch(() => 0);
+  return { sid, gone };
+}
 
 async function saveMember(E, uid, u, state) {
-  const now = new Date().toISOString();
+  const now = nowIso();
   const row = { uid, status: state.state === "in" ? (state.status || "member") : (state.status === "kicked" ? "kicked" : "left"), checked_at: now, last_seen: now };
   if (u) { row.name = nameOf(u); row.username = clean(u.username, 40); }
   await upsert(E, "tg_members", [row], "uid");
@@ -317,6 +518,12 @@ async function dropDevices(E, uid) {
   if ((rows || []).length) { try { await db(E, "DELETE", `tg_devices?uid=eq.${uid}`); } catch { /* */ } }
   return n;
 }
+// Вийшла з групи — і входи закриваємо (g5): повернеться — увійде заново.
+async function goneFromGroup(E, uid) {
+  const S = await sessInfo(E);
+  if (S.ok) await endAll(E, uid, "left").catch(() => {});
+  return dropDevices(E, uid).catch(() => 0);
+}
 
 // ── Тексти бота (мова — з Telegram людини) ──────────────────────────
 const BOT_TXT = {
@@ -328,6 +535,19 @@ const BOT_TXT = {
     old: "Це посилання для входу застаріло. Повернись у застосунок Tropa Club і натисни «Увійти через Telegram» ще раз.",
     err: "Зараз не вдалося перевірити групу. Спробуй за хвилину або напиши організатору.",
     hello: "Привіт! Це бот застосунку Tropa Club. Щоб увійти, відкрий застосунок і натисни «Увійти через Telegram».",
+    warn: "⚠️ Якщо посилання для входу тобі надіслав хтось інший — натисни «Ні». Інакше застосунком під твоїм іменем користуватиметься інша людина.",
+    askFirst: (n, d, one) => `🔐 ${n}, увійти в Tropa Club на пристрої «${d}»?${one ? "\n\nЗастосунок працює на одному пристрої: якщо потім увійдеш на іншому, на цьому він вийде." : ""}`,
+    askMore: (n, d, list, max) => `🔐 ${n}, увійти в Tropa Club ще й на пристрої «${d}»?\n\nЗараз вхід відкрито на: ${list}. Можна не більше ${max} пристроїв.`,
+    askMove: (n, d, list, max) => `🔐 ${n}, ти вже користуєшся Tropa Club на пристрої ${list}.\n\n${max === 1 ? "Застосунок працює лише на одному пристрої." : `Вхід можна відкрити не більше ніж на ${max} пристроях.`} Перенести вхід на «${d}»? Тоді там застосунок вийде, а сповіщення вимкнуться.`,
+    iosHint: "💡 Якщо ти просто відкрив посилання з Telegram — натисни «Ні» і відкрий Tropa Club з іконки на екрані телефона.",
+    yesFirst: "✅ Так, увійти", yesMove: "✅ Так, перенести сюди", no: "✋ Ні",
+    done: (n, d) => `✅ Готово, ${n}! Вхід відкрито на «${d}». Повертайся в застосунок Tropa Club.`,
+    doneMove: (n, d, list) => `✅ Готово, ${n}! Вхід перенесено на «${d}», на ${list} застосунок вийшов. Повертайся в застосунок Tropa Club.`,
+    declined: "Гаразд, вхід не відкрито. Якщо ти не натискав «Увійти через Telegram» у застосунку — нічого робити не треба.",
+    used: "Цим посиланням для входу вже скористався інший акаунт Telegram. Повернись у застосунок Tropa Club і натисни «Увійти через Telegram» ще раз.",
+    already: "Цей вхід уже підтверджено — повертайся в застосунок Tropa Club.",
+    seen: (w) => `востаннє ${w}`,
+    cbOk: "Готово",
   },
   en: {
     ok: (n) => `✅ Done, ${n}! Go back to the Tropa Club app — you're signed in.`,
@@ -337,6 +557,19 @@ const BOT_TXT = {
     old: "This sign-in link has expired. Go back to the Tropa Club app and tap “Sign in with Telegram” again.",
     err: "Couldn't check the group right now. Try again in a minute or write to the organiser.",
     hello: "Hi! This is the Tropa Club app bot. To sign in, open the app and tap “Sign in with Telegram”.",
+    warn: "⚠️ If someone else sent you this sign-in link, tap “No”. Otherwise another person will use the app under your name.",
+    askFirst: (n, d, one) => `🔐 ${n}, sign in to Tropa Club on “${d}”?${one ? "\n\nThe app works on one device: if you later sign in on another one, it signs out on this one." : ""}`,
+    askMore: (n, d, list, max) => `🔐 ${n}, also sign in to Tropa Club on “${d}”?\n\nYou're currently signed in on: ${list}. Up to ${max} devices are allowed.`,
+    askMove: (n, d, list, max) => `🔐 ${n}, you already use Tropa Club on ${list}.\n\n${max === 1 ? "The app works on one device only." : `You can be signed in on at most ${max} devices.`} Move your sign-in to “${d}”? The app will sign out there and notifications will stop.`,
+    iosHint: "💡 If you just opened a link from Telegram, tap “No” and open Tropa Club from the icon on your home screen.",
+    yesFirst: "✅ Yes, sign in", yesMove: "✅ Yes, move it here", no: "✋ No",
+    done: (n, d) => `✅ Done, ${n}! You're signed in on “${d}”. Go back to the Tropa Club app.`,
+    doneMove: (n, d, list) => `✅ Done, ${n}! Your sign-in moved to “${d}”; ${list} was signed out. Go back to the Tropa Club app.`,
+    declined: "OK, no sign-in. If you didn't tap “Sign in with Telegram” in the app, there's nothing to do.",
+    used: "Another Telegram account has already used this sign-in link. Go back to the Tropa Club app and tap “Sign in with Telegram” again.",
+    already: "This sign-in is already confirmed — go back to the Tropa Club app.",
+    seen: (w) => `last used ${w}`,
+    cbOk: "Done",
   },
   ru: {
     ok: (n) => `✅ Готово, ${n}! Возвращайся в приложение Tropa Club — вход уже открыт.`,
@@ -346,6 +579,19 @@ const BOT_TXT = {
     old: "Эта ссылка для входа устарела. Вернись в приложение Tropa Club и нажми «Войти через Telegram» ещё раз.",
     err: "Сейчас не удалось проверить группу. Попробуй через минуту или напиши организатору.",
     hello: "Привет! Это бот приложения Tropa Club. Чтобы войти, открой приложение и нажми «Войти через Telegram».",
+    warn: "⚠️ Если ссылку для входа тебе прислал кто-то другой — нажми «Нет». Иначе приложением под твоим именем будет пользоваться другой человек.",
+    askFirst: (n, d, one) => `🔐 ${n}, войти в Tropa Club на устройстве «${d}»?${one ? "\n\nПриложение работает на одном устройстве: если потом войдёшь на другом, на этом оно выйдет." : ""}`,
+    askMore: (n, d, list, max) => `🔐 ${n}, войти в Tropa Club ещё и на устройстве «${d}»?\n\nСейчас вход открыт на: ${list}. Можно не больше ${max} устройств.`,
+    askMove: (n, d, list, max) => `🔐 ${n}, ты уже пользуешься Tropa Club на устройстве ${list}.\n\n${max === 1 ? "Приложение работает только на одном устройстве." : `Вход можно открыть не больше чем на ${max} устройствах.`} Перенести вход на «${d}»? Тогда там приложение выйдет, а уведомления отключатся.`,
+    iosHint: "💡 Если ты просто открыл ссылку из Telegram — нажми «Нет» и открой Tropa Club с иконки на экране телефона.",
+    yesFirst: "✅ Да, войти", yesMove: "✅ Да, перенести сюда", no: "✋ Нет",
+    done: (n, d) => `✅ Готово, ${n}! Вход открыт на «${d}». Возвращайся в приложение Tropa Club.`,
+    doneMove: (n, d, list) => `✅ Готово, ${n}! Вход перенесён на «${d}», на ${list} приложение вышло. Возвращайся в приложение Tropa Club.`,
+    declined: "Хорошо, вход не открыт. Если ты не нажимал «Войти через Telegram» в приложении — ничего делать не нужно.",
+    used: "По этой ссылке для входа уже вошёл другой аккаунт Telegram. Вернись в приложение Tropa Club и нажми «Войти через Telegram» ещё раз.",
+    already: "Этот вход уже подтверждён — возвращайся в приложение Tropa Club.",
+    seen: (w) => `последний раз ${w}`,
+    cbOk: "Готово",
   },
 };
 const langOf = (u) => { const l = String((u && u.language_code) || "uk").slice(0, 2).toLowerCase(); return l === "en" ? "en" : l === "ru" || l === "be" || l === "kk" ? "ru" : "uk"; };
@@ -354,8 +600,16 @@ const reply = (chatId, text, buttons) => ({
   method: "sendMessage", chat_id: chatId, text,
   ...(buttons && buttons.length ? { reply_markup: { inline_keyboard: buttons.map((b) => [b]) } } : {}),
 });
+// Пристрої для тексту бота: «Android · Chrome» (востаннє сьогодні о 12:10).
+const devList = (rows, lang) => rows.map((x) => {
+  const w = whenTxt(x.last_seen, lang);
+  return `«${devFmt(x.device, lang)}»${w ? ` (${BOT_TXT[lang].seen(w)})` : ""}`;
+}).join(", ");
+async function loginRow(E, nonce) {
+  return ((await db(E, "GET", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}&select=*`)) || [])[0] || null;
+}
 
-// ── Webhook: «Start» у боті й вихід із групи ────────────────────────
+// ── Webhook: «Start» у боті, кнопки «Так» / «Ні» і вихід із групи ──────
 export async function onUpdate(E, C, up) {
   // Вихід / повернення в групу (бот має бути адміністратором групи).
   if (up && up.chat_member) {
@@ -369,46 +623,147 @@ export async function onUpdate(E, C, up) {
     if (!inside) seenDrop(u.id);
     try {
       await saveMember(E, u.id, u, { state: inside ? "in" : "out", status: inside ? st : (st === "kicked" ? "kicked" : "left") });
-      if (!inside) await dropDevices(E, u.id);
+      if (!inside) await goneFromGroup(E, u.id);
     } catch { /* звірка годинника наздожене */ }
     return null;
   }
+  if (up && up.callback_query) return onButton(E, C, up.callback_query);
   const msg = up && up.message;
   if (!msg || !msg.chat || msg.chat.type !== "private" || !msg.from || msg.from.is_bot) return null;
   const text = String(msg.text || "").trim();
   if (!/^\/start\b/.test(text)) return null;
-  const L = BOT_TXT[langOf(msg.from)];
+  const lang = langOf(msg.from);
+  const L = BOT_TXT[lang];
   const nonce = text.split(/\s+/)[1] || "";
   if (!NONCE_RE.test(nonce)) return reply(msg.chat.id, L.hello, [{ text: L.open, url: appUrl("/") }]);
   let row = null;
-  try { row = ((await db(E, "GET", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}&select=*`)) || [])[0] || null; } catch { row = null; }
+  try { row = await loginRow(E, nonce); } catch { row = null; }
   const age = row ? (Date.now() - new Date(row.created_at).getTime()) / 60000 : Infinity;
   if (!row || age > NONCE_MIN) return reply(msg.chat.id, L.old, [{ text: L.open, url: appUrl("/") }]);
   const uid = msg.from.id;
+  // g5: кодом, яким уже скористався інший акаунт, — ні; підтверджений — не вдруге.
+  if (row.uid && Number(row.uid) !== Number(uid)) return reply(msg.chat.id, L.used);
+  if (row.state === "ok" || row.state === "used") return reply(msg.chat.id, L.already);
+  if (row.state === "busy") return null;   // саме відкривається — натискання «Так» уже в роботі
   const ms = await memberState(C.bot, C.group, uid);
   if (ms.state === "error") {
-    try { await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}`, { state: "error", reason: clean(ms.why, 120), done_at: new Date().toISOString() }); } catch { /* */ }
+    try { await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}`, { state: "error", reason: clean(ms.why, 120), done_at: nowIso() }); } catch { /* */ }
     return reply(msg.chat.id, L.err);
   }
   try { await saveMember(E, uid, msg.from, ms); } catch { /* квиток однаково видамо */ }
-  const ok = ms.state === "in";
+  const name = nameOf(msg.from);
+  if (ms.state !== "in") {
+    try {
+      await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}`, { state: "no", uid, name, reason: ms.status || "out", done_at: nowIso() });
+    } catch {
+      return reply(msg.chat.id, L.err);
+    }
+    const jl = groupLink(C.group);
+    return reply(msg.chat.id, L.out(C.group.startsWith("@") ? C.group : "Tropa Club"), jl ? [{ text: L.join, url: jl }] : []);
+  }
+  const S = await sessInfo(E);
+  if (!S.ok) {
+    // supabase-v154.sql ще не виконано — як у g4: одразу.
+    try {
+      await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}`, { state: "ok", uid, name, reason: "", done_at: nowIso() });
+    } catch {
+      return reply(msg.chat.id, L.err);
+    }
+    // Без кнопки-посилання: на телефоні вона відкрила б сайт у браузері, а
+    // не встановлений застосунок, і людина лишилась би не там. Застосунок
+    // сам побачить вхід, щойно до нього повернутись.
+    return reply(msg.chat.id, L.ok(name));
+  }
+  let act;
+  try { act = await sessRows(E, uid, ""); } catch { return reply(msg.chat.id, L.err); }
+  const dev = devFmt(row.device, lang);
+  // Той самий пристрій (вийшов і входить знову) — без питань.
+  if (row.dev && act.some((x) => x.dev && x.dev === row.dev)) {
+    let mine = false;
+    try { mine = await takeLogin(E, nonce, ["wait", "no", "error", "declined", "confirm"]); } catch { return reply(msg.chat.id, L.err); }
+    if (!mine) return null;
+    try { await approve(E, S, row, uid, name, "wait"); } catch { return reply(msg.chat.id, L.err); }
+    return reply(msg.chat.id, L.done(name, dev));
+  }
   try {
-    await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}`, { state: ok ? "ok" : "no", uid, name: nameOf(msg.from), reason: ok ? "" : ms.status || "out", done_at: new Date().toISOString() });
+    await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}`, { state: "confirm", uid, name, reason: "", done_at: nowIso() });
   } catch {
     return reply(msg.chat.id, L.err);
   }
-  // Без кнопки-посилання: на телефоні вона відкрила б сайт у браузері, а
-  // не встановлений застосунок, і людина лишилась би не там. Застосунок
-  // сам побачить вхід, щойно до нього повернутись.
-  if (ok) return reply(msg.chat.id, L.ok(nameOf(msg.from)));
-  const jl = groupLink(C.group);
-  return reply(msg.chat.id, L.out(C.group.startsWith("@") ? C.group : "Tropa Club"), jl ? [{ text: L.join, url: jl }] : []);
+  const { keep, gone } = plan(act, S.limit, row.dev);
+  // iPhone: застосунок з іконки й браузер — різні «пристрої». Хто з
+  // застосунку натиснув посилання в Telegram, той, найпевніше, не хоче
+  // переносити вхід у браузер.
+  const hint = gone.some((x) => devApp(x.device) && devOs(x.device) && devOs(x.device) === devOs(row.device) && !devApp(row.device));
+  const ask = gone.length ? L.askMove(name, dev, devList(gone, lang), S.limit)
+    : keep.length ? L.askMore(name, dev, devList(keep, lang), S.limit)
+    : L.askFirst(name, dev, S.limit === 1);
+  return {
+    method: "sendMessage", chat_id: msg.chat.id,
+    text: `${ask}\n\n${hint ? `${L.iosHint}\n\n` : ""}${L.warn}`,
+    reply_markup: { inline_keyboard: [
+      [{ text: gone.length ? L.yesMove : L.yesFirst, callback_data: `mv:${nonce}` }],
+      [{ text: L.no, callback_data: `no:${nonce}` }],
+    ] },
+  };
+}
+
+// Кнопки під питанням бота (g5): «mv:<код>» — так, «no:<код>» — ні.
+async function onButton(E, C, cq) {
+  const from = cq.from || {};
+  const lang = langOf(from);
+  const L = BOT_TXT[lang];
+  const chatId = cq.message && cq.message.chat && cq.message.chat.id;
+  const msgId = cq.message && cq.message.message_id;
+  const answer = (t) => tgCall(C.bot, "answerCallbackQuery", { callback_query_id: cq.id, ...(t ? { text: t } : {}) }, 4000).catch(() => null);
+  const edit = (t) => (chatId && msgId ? { method: "editMessageText", chat_id: chatId, message_id: msgId, text: t } : null);
+  const m = String(cq.data || "").match(/^(mv|no):([A-Za-z0-9_-]{16,64})$/);
+  if (!m || !from.id) { await answer(); return null; }
+  let row = null;
+  try { row = await loginRow(E, m[2]); } catch { await answer(); return edit(L.err); }
+  const age = row ? (Date.now() - new Date(row.created_at).getTime()) / 60000 : Infinity;
+  if (!row || Number(row.uid) !== Number(from.id)) { await answer(); return edit(L.old); }
+  if (row.state === "ok" || row.state === "used") { await answer(); return edit(L.already); }
+  if (row.state === "busy") { await answer(); return null; }
+  if (row.state !== "confirm" || age > NONCE_MIN) { await answer(); return edit(L.old); }
+  const name = row.name || nameOf(from);
+  const dev = devFmt(row.device, lang);
+  if (m[1] === "no") {
+    try { await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(row.nonce)}&state=eq.confirm`, { state: "declined", done_at: nowIso() }); } catch { /* */ }
+    await answer();
+    return edit(L.declined);
+  }
+  // «Так». Членство звірене хвилини тому, під час «Start»; якщо людина за
+  // цей час вийшла з групи, chat_member уже записав це в базу.
+  let mem = null;
+  try { mem = ((await db(E, "GET", `tg_members?uid=eq.${from.id}&select=status`)) || [])[0] || null; } catch { mem = null; }
+  if (mem && !isIn(mem.status)) {
+    try { await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(row.nonce)}`, { state: "no", reason: mem.status, done_at: nowIso() }); } catch { /* */ }
+    await answer();
+    return edit(L.out(C.group.startsWith("@") ? C.group : "Tropa Club"));
+  }
+  const S = await sessInfo(E);
+  let mine = false;
+  try { mine = await takeLogin(E, row.nonce, ["confirm"]); } catch { await answer(); return edit(L.err); }
+  if (!mine) { await answer(); return null; }
+  if (!S.ok) {
+    try { await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(row.nonce)}`, { state: "ok", uid: Number(from.id), name, reason: "", done_at: nowIso() }); }
+    catch { await answer(); return edit(L.err); }
+    await answer(L.cbOk);
+    return edit(L.ok(name));
+  }
+  let res;
+  try { res = await approve(E, S, row, Number(from.id), name, "confirm"); }
+  catch { await answer(); return edit(L.err); }
+  await answer(L.cbOk);
+  return edit(res.gone.length ? L.doneMove(name, dev, res.gone.map((x) => `«${devFmt(x.device, lang)}»`).join(", ")) : L.done(name, dev));
 }
 
 // ── Квиток → чи пускати ─────────────────────────────────────────────
 // Щойно перевірений квиток пам'ятаємо хвилину: застосунок, відкриваючись,
 // питає кілька речей одразу (поїздки, місця, учасники), і зайвий раз
-// питати базу ні до чого. Вихід із групи (chat_member) забуває відразу.
+// питати базу ні до чого. Вихід із групи (chat_member) і новий вхід на
+// іншому пристрої забувають відразу.
 const SEEN = new Map();
 const SEEN_MS = 60000;
 const seenGet = (token) => {
@@ -422,44 +777,95 @@ const seenPut = (token, uid, r) => {
   SEEN.set(token, { at: Date.now(), uid, r });
 };
 const seenDrop = (uid) => { for (const [k, v] of SEEN) if (v.uid === uid) SEEN.delete(k); };
+const movedTo = (act) => ({ ok: false, reason: "moved", device: (act[0] && act[0].device) || "", at: (act[0] && act[0].created_at) || "" });
 
-// fresh — не брати з пам'яті: для дій, що лишають слід (підписка на
+// noMemo — не брати з пам'яті: для дій, що лишають слід (підписка на
 // сповіщення, запис), — щоб вихід із групи, який щойно обробив інший
 // сервер, діяв відразу.
-export async function checkToken(E, C, token, noMemo = false) {
+// opts (g5): { devHash, device, exact } — відбиток і назва пристрою, що
+// показує квиток (exact — назву дав сам застосунок, а не браузер): ними
+// позначається вхід, який займає старий квиток (до v154).
+export async function checkToken(E, C, token, noMemo = false, opts = {}) {
   const p = readToken(C.sess, token);
   if (!p) return { ok: false, reason: "bad" };
   if (p.admin) return { ok: true, admin: true, name: p.name };
   const key = String(token);
   const hit = noMemo ? null : seenGet(key);
   if (hit) return hit;
+  const S = await sessInfo(E);
+  const mySid = p.s || legacySid(token);
+  const sq = S.ok ? sessRows(E, p.uid, mySid).catch(() => null) : Promise.resolve(null);
   let row = null, dbDown = false;
   try { row = ((await db(E, "GET", `tg_members?uid=eq.${p.uid}&select=*`)) || [])[0] || null; }
   catch { dbDown = true; }
+  const srows = await sq;
+  // ── Вхід (g5): чи цей пристрій — серед чинних входів людини ──
+  // Не вдалося спитати базу — входів не звіряємо (як і членства: краще
+  // пропустити свого, ніж зачинити двері через збій).
+  let own = null, claim = false, relogin = false;
+  if (S.ok && Array.isArray(srows)) {
+    own = srows.find((x) => x.sid === mySid) || null;
+    const act = srows.filter((x) => !x.ended_at);
+    if (own && !own.ended_at) {
+      if (!act.slice(0, S.limit).some((x) => x.sid === mySid)) {
+        // Входів більше, ніж дозволено (межу зменшили; два старі квитки
+        // озвались водночас) — найстаріші понад межу закриваються.
+        await endSids(E, [mySid], "limit").catch(() => {});
+        await syncDevices(E, p.uid, act.slice(0, S.limit).map((x) => x.sid)).catch(() => 0);
+        return movedTo(act.filter((x) => x.sid !== mySid));
+      }
+    } else if (own || p.s) {
+      // Вхід закрито (перенесли на інший пристрій, людина виходила з
+      // групи) або його вже немає в базі.
+      if (act.length) return movedTo(act);
+      relogin = true;
+    } else if (act.length >= S.limit) {
+      // Старий квиток (до v154), а місця вже зайняті іншими входами.
+      return movedTo(act);
+    } else claim = true;
+  }
+  // ── Членство в групі ──
   const fresh = row && (Date.now() - new Date(row.checked_at).getTime()) / 3600000 < RECHECK_H;
+  let soft = "";
   if (row && fresh) {
     if (!isIn(row.status)) return { ok: false, reason: "left" };
-    db(E, "PATCH", `tg_members?uid=eq.${p.uid}`, { last_seen: new Date().toISOString() }).catch(() => {});
-    const r = { ok: true, uid: p.uid, name: row.name || p.name };
-    seenPut(key, p.uid, r);
-    return r;
+    await db(E, "PATCH", `tg_members?uid=eq.${p.uid}`, { last_seen: nowIso() }).catch(() => {});
+  } else {
+    // Давно не звіряли, людини немає в базі або база не відповіла (g3: тоді
+    // не пускаємо наосліп, а питаємо Telegram).
+    const ms = await memberState(C.bot, C.group, p.uid);
+    if (ms.state === "error") {
+      // Telegram мовчить — віримо останньому відомому стану.
+      if (row && !isIn(row.status)) return { ok: false, reason: "left" };
+      soft = dbDown ? "база й Telegram не відповіли" : ms.why;
+    } else {
+      if (!dbDown) { try { await saveMember(E, p.uid, null, ms); } catch { /* */ } }
+      if (ms.state === "out") {
+        seenDrop(p.uid);
+        if (!dbDown) await goneFromGroup(E, p.uid);
+        return { ok: false, reason: "left" };
+      }
+    }
   }
-  // Давно не звіряли, людини немає в базі або база не відповіла (g3: тоді
-  // не пускаємо наосліп, а питаємо Telegram).
-  const ms = await memberState(C.bot, C.group, p.uid);
-  if (ms.state === "error") {
-    // Telegram мовчить — віримо останньому відомому стану.
-    if (row && !isIn(row.status)) return { ok: false, reason: "left" };
-    return { ok: true, uid: p.uid, name: (row && row.name) || p.name, soft: dbDown ? "база й Telegram не відповіли" : ms.why };
+  if (relogin) return { ok: false, reason: "relogin" };
+  if (claim) {
+    // Старий квиток займає вільне місце — тепер це його вхід.
+    const now = nowIso();
+    await db(E, "POST", "tg_sessions?on_conflict=sid", [{ sid: mySid, uid: p.uid, dev: opts.devHash || "", device: opts.device || "", created_at: now, last_seen: now }],
+      { Prefer: "resolution=ignore-duplicates,return=minimal" }).catch(() => {});
+  } else if (own) {
+    const patch = {};
+    if (!(Date.now() - new Date(own.last_seen).getTime() < SESS_TOUCH_MIN * 60000)) patch.last_seen = nowIso();
+    if (!own.dev && opts.devHash) patch.dev = opts.devHash;
+    // Назва пристрою: точна (від застосунку, з «застосунок з іконки») —
+    // замість узятої з браузера.
+    const sameDev = !own.dev || !opts.devHash || own.dev === opts.devHash;
+    if (opts.device && own.device !== opts.device && ((opts.exact && sameDev) || !own.device)) patch.device = opts.device;
+    if (Object.keys(patch).length) await db(E, "PATCH", `tg_sessions?sid=eq.${own.sid}`, patch).catch(() => {});
   }
-  if (!dbDown) { try { await saveMember(E, p.uid, null, ms); } catch { /* */ } }
-  if (ms.state === "out") {
-    seenDrop(p.uid);
-    if (!dbDown) await dropDevices(E, p.uid).catch(() => 0);
-    return { ok: false, reason: "left" };
-  }
-  const r = { ok: true, uid: p.uid, name: (row && row.name) || p.name };
-  if (!dbDown) seenPut(key, p.uid, r);
+  const r = { ok: true, uid: p.uid, name: (row && row.name) || p.name, sid: S.ok ? mySid : "" };
+  if (soft) r.soft = soft;
+  else if (!dbDown && !claim) seenPut(key, p.uid, r);
   return r;
 }
 
@@ -475,7 +881,7 @@ export async function admit(token) {
   return who.ok ? { ok: true, gate: true, admin: Boolean(who.admin) } : { ok: false, gate: true, reason: who.reason || "bad" };
 }
 
-// ── Щоденна звірка (годинник) ───────────────────────────────────────
+// ── Звірка (годинник) ───────────────────────────────────────────────
 export async function sweep(E, C) {
   const before = new Date(Date.now() - RECHECK_H * 3600000).toISOString();
   const out = { checked: 0, left: 0, errors: 0, pushOff: 0 };
@@ -491,7 +897,7 @@ export async function sweep(E, C) {
       if (ms.state === "error") { out.errors++; return; }
       out.checked++;
       try { await saveMember(E, r.uid, null, ms); } catch { out.errors++; return; }
-      if (ms.state === "out") { seenDrop(r.uid); out.left++; out.pushOff += await dropDevices(E, r.uid).catch(() => 0); }
+      if (ms.state === "out") { seenDrop(r.uid); out.left++; out.pushOff += await goneFromGroup(E, r.uid); }
     }));
   }
   // Телефони тих, хто вже вийшов, але знову опинився прив'язаним (скажімо,
@@ -504,9 +910,39 @@ export async function sweep(E, C) {
       for (const g of gone) out.pushOff += await dropDevices(E, Number(g.uid)).catch(() => 0);
     }
   } catch { /* наступного разу */ }
+  // g5: сповіщення пристроїв, чий вхід закрито (перенесли на інший пристрій),
+  // і старі закриті входи.
+  const S = await sessInfo(E);
+  if (S.ok) {
+    try { out.pushOff += await sweepSessions(E); } catch { /* наступного разу */ }
+    try { await db(E, "DELETE", `tg_sessions?ended_at=lt.${encodeURIComponent(new Date(Date.now() - SESS_KEEP_DAYS * 86400000).toISOString())}`); } catch { /* */ }
+  }
   // Старі коди входу прибираємо: потрібні лише пів години.
   try { await db(E, "DELETE", `tg_logins?created_at=lt.${encodeURIComponent(new Date(Date.now() - 86400000).toISOString())}`); } catch { /* */ }
   return out;
+}
+// Підписки, що не належать жодному чинному входу. Прив'язана до закритого
+// входу — вимикаємо одразу. Без входу (прив'язана ще до v154) — лише коли
+// людина вже має чинний вхід, відкритий понад годину тому, а підписку
+// відтоді ніхто не поновлював: свій пристрій поновлює її при кожному
+// відкритті застосунку, тож це підписка іншого пристрою.
+async function sweepSessions(E) {
+  const devs = (await db(E, "GET", "tg_devices?select=endpoint,uid,sid,linked_at")) || [];
+  if (!devs.length) return 0;
+  const act = (await db(E, "GET", "tg_sessions?ended_at=is.null&select=sid,uid,created_at")) || [];
+  const live = new Set(act.map((x) => x.sid));
+  const first = new Map();
+  for (const s of act) {
+    const t = new Date(s.created_at).getTime(), u = Number(s.uid);
+    if (!first.has(u) || t < first.get(u)) first.set(u, t);
+  }
+  const hourAgo = Date.now() - 3600000;
+  const drop = devs.filter((d) => {
+    if (d.sid) return !live.has(d.sid);
+    const t0 = first.get(Number(d.uid));
+    return t0 !== undefined && t0 < hourAgo && new Date(d.linked_at).getTime() < t0;
+  }).slice(0, 30).map((d) => d.endpoint);
+  return dropEndpoints(E, drop);
 }
 
 async function pushLists(E) {
@@ -536,6 +972,7 @@ export default async function handler(req, res) {
   const C = env();
   const E = { url: C.url, svc: C.svc, anon: C.anon };
   const wanted = Boolean(C.bot) && !C.off;
+  const ua = String((req.headers && req.headers["user-agent"]) || "");
 
   // Telegram шле оновлення з секретним заголовком — лише його й слухаємо.
   const hdr = String((req.headers && (req.headers["x-telegram-bot-api-secret-token"] || req.headers["X-Telegram-Bot-Api-Secret-Token"])) || "");
@@ -570,6 +1007,12 @@ export default async function handler(req, res) {
       rep["увійшло людей"] = (m || []).filter((x) => isIn(x.status)).length;
       rep["вийшли з групи"] = (m || []).filter((x) => !isIn(x.status)).length;
     } catch (e) { rep["база"] = setupHint(e) || `не відповіла: ${String(e.message).slice(0, 100)}`; }
+    const S = await sessInfo(E, true);
+    rep["один пристрій на учасника"] = S.ok ? (S.limit === 1 ? "діє — вхід лише на одному пристрої" : `діє — до ${S.limit} пристроїв на учасника`)
+      : S.why === "sql" ? "ще не діє — виконай supabase-v154.sql" : "невідомо — база не відповіла";
+    if (S.ok) {
+      try { rep["чинних входів"] = ((await db(E, "GET", "tg_sessions?ended_at=is.null&select=sid")) || []).length; } catch { /* */ }
+    }
     res.status(200).json(rep);
     return;
   }
@@ -582,7 +1025,16 @@ export default async function handler(req, res) {
     const needReady = ["status", "check", "begin", "poll", "link", "pin", "trips", "rpc"].includes(action);
     const rd = wanted && needReady ? await ready(C, E) : null;
     const gate = wanted && (!needReady || Boolean(rd && rd.ok));
-    if (action === "status") { res.status(200).json({ gate, group: C.group, join: groupLink(C.group) }); return; }
+    const devOpts = () => {
+      const d = String(body.dev || "");
+      const exact = devNorm(body.device);
+      return { devHash: DEV_RE.test(d) ? devHash(d) : "", device: exact || uaDevice(ua), exact: Boolean(exact) };
+    };
+    if (action === "status") {
+      const S = gate ? await sessInfo(E) : null;
+      res.status(200).json({ gate, group: C.group, join: groupLink(C.group), devices: S && S.ok ? S.limit : 0 });
+      return;
+    }
 
     // Поїздки для учасника (g2): лише опубліковані й не з архіву, і лише
     // з чинним квитком. Перевірки входу ще немає (бота не налаштовано) —
@@ -591,7 +1043,7 @@ export default async function handler(req, res) {
       if (!gate && !isProd()) { res.status(403).json(PREVIEW_NO); return; }
       let who = null;
       if (gate) {
-        who = await checkToken(E, C, body.token);
+        who = await checkToken(E, C, body.token, false, devOpts());
         if (!who.ok) { res.status(403).json({ gate: true, ok: false, reason: who.reason || "bad", group: C.group, join: groupLink(C.group) }); return; }
       }
       let rows = null;
@@ -606,8 +1058,9 @@ export default async function handler(req, res) {
 
     if (action === "check") {
       if (!gate) { res.status(200).json({ gate: false, ok: true }); return; }
-      const { uid, ...r } = await checkToken(E, C, body.token);   // номер у Telegram телефону ні до чого
-      res.status(200).json({ gate: true, group: C.group, join: groupLink(C.group), ...r });
+      const S = await sessInfo(E);
+      const { uid, sid, ...r } = await checkToken(E, C, body.token, false, devOpts());   // номер у Telegram телефону ні до чого
+      res.status(200).json({ gate: true, group: C.group, join: groupLink(C.group), devices: S.ok ? S.limit : 0, ...r });
       return;
     }
 
@@ -626,7 +1079,7 @@ export default async function handler(req, res) {
       if (!gate && !isProd()) { res.status(403).json(PREVIEW_NO); return; }
       let who = null;
       if (gate) {
-        who = await checkToken(E, C, body.token, LASTING.includes(fn));
+        who = await checkToken(E, C, body.token, LASTING.includes(fn), devOpts());
         if (!who.ok) { res.status(403).json({ gate: true, ok: false, reason: who.reason || "bad", group: C.group, join: groupLink(C.group) }); return; }
       }
       // Записатись можна лише на опубліковану поїздку. Службовий ключ бачить
@@ -661,12 +1114,13 @@ export default async function handler(req, res) {
         });
         txt = await r.text();
       } catch { res.status(502).json({ error: "база не відповіла — спробуй ще раз", code: "db" }); return; }
-      // Нова підписка на сповіщення — одразу до людини: вийде з групи —
-      // сповіщення на цей телефон вимкнуться самі.
+      // Нова підписка на сповіщення — одразу до людини й до її входу (g5):
+      // вийде з групи чи перенесе вхід на інший пристрій — сповіщення на
+      // цей телефон вимкнуться самі.
       if (r.ok && fn === "push_subscribe" && who && who.ok && !who.admin && who.uid) {
         const ep = String(args.p_endpoint || "").trim();
         if (/^https:\/\/\S{10,600}$/.test(ep)) {
-          try { await upsert(E, "tg_devices", [{ endpoint: ep, uid: who.uid, linked_at: new Date().toISOString() }], "endpoint"); } catch { /* застосунок прив'яже сам (link) */ }
+          try { await linkDevice(E, ep, who.uid, who.sid); } catch { /* застосунок прив'яже сам (link) */ }
         }
       }
       if (r.ok && pushWas) res.setHeader("X-Tropa-Push", pushWas);
@@ -683,10 +1137,18 @@ export default async function handler(req, res) {
       // Webhook перевіряємо раз на запуск функції: без нього «Start» у
       // боті нікуди б не дійшов.
       if (!HOOK_DONE) { const h = await ensureHook(C.bot).catch(() => ({ ok: false })); HOOK_DONE = Boolean(h && h.ok); }
+      const S = await sessInfo(E);
       const nonce = b64u(crypto.randomBytes(18));
-      try { await db(E, "POST", "tg_logins", [{ nonce }], { Prefer: "return=minimal" }); }
+      const row = { nonce };
+      if (S.ok) {
+        // g5: код видамо лише цьому пристрою; назва — для питання в боті.
+        const o = devOpts();
+        row.dev = o.devHash;
+        row.device = o.device;
+      }
+      try { await db(E, "POST", "tg_logins", [row], { Prefer: "return=minimal" }); }
       catch (e) { res.status(500).json({ gate: true, error: setupHint(e) || "база не відповіла — спробуй ще раз", code: "db" }); return; }
-      res.status(200).json({ gate: true, nonce, bot: me.username, group: C.group, join: groupLink(C.group), link: `https://t.me/${me.username}?start=${nonce}`, ttlMin: NONCE_MIN });
+      res.status(200).json({ gate: true, nonce, bot: me.username, group: C.group, join: groupLink(C.group), link: `https://t.me/${me.username}?start=${nonce}`, ttlMin: NONCE_MIN, devices: S.ok ? S.limit : 0 });
       return;
     }
 
@@ -695,16 +1157,35 @@ export default async function handler(req, res) {
       const nonce = String(body.nonce || "");
       if (!NONCE_RE.test(nonce)) { res.status(400).json({ gate: true, state: "expired" }); return; }
       let row = null;
-      try { row = ((await db(E, "GET", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}&select=*`)) || [])[0] || null; }
+      try { row = await loginRow(E, nonce); }
       catch { res.status(200).json({ gate: true, state: "wait" }); return; }
       const age = row ? (Date.now() - new Date(row.created_at).getTime()) / 60000 : Infinity;
       if (!row || age > NONCE_MIN + 30) { res.status(200).json({ gate: true, state: "expired" }); return; }
+      // g5: код — лише для пристрою, що його попросив. Пересланий код
+      // (посилання з ним) іншому пристрою нічого не дасть.
+      if (row.dev) {
+        const d = String(body.dev || "");
+        if (!DEV_RE.test(d) || devHash(d) !== row.dev) { res.status(200).json({ gate: true, state: "expired" }); return; }
+      }
       if (row.state === "ok" && row.uid) {
-        res.status(200).json({ gate: true, state: "ok", name: row.name || "", token: signToken(C.sess, { u: Number(row.uid), n: row.name || "", t: Math.floor(Date.now() / 1000) }) });
+        if (!row.dev) {
+          // Без відбитка пристрою (старий застосунок або supabase-v154.sql
+          // ще не виконано) квиток видаємо лише раз.
+          let got = null;
+          try { got = await db(E, "PATCH", `tg_logins?nonce=eq.${encodeURIComponent(nonce)}&state=eq.ok`, { state: "used" }, { Prefer: "return=representation" }); }
+          catch { res.status(200).json({ gate: true, state: "wait" }); return; }
+          if (!Array.isArray(got) || !got.length) { res.status(200).json({ gate: true, state: "expired" }); return; }
+        }
+        const payload = { u: Number(row.uid), n: row.name || "", t: Math.floor(Date.now() / 1000) };
+        if (row.sid && SID_RE.test(row.sid)) payload.s = row.sid;
+        res.status(200).json({ gate: true, state: "ok", name: row.name || "", token: signToken(C.sess, payload) });
         return;
       }
       if (row.state === "no") { res.status(200).json({ gate: true, state: "no", group: C.group, join: groupLink(C.group) }); return; }
       if (row.state === "error") { res.status(200).json({ gate: true, state: "error", why: row.reason || "" }); return; }
+      if (row.state === "confirm" || row.state === "busy") { res.status(200).json({ gate: true, state: age > NONCE_MIN ? "expired" : "confirm" }); return; }
+      if (row.state === "declined") { res.status(200).json({ gate: true, state: "declined" }); return; }
+      if (row.state === "used") { res.status(200).json({ gate: true, state: "expired" }); return; }
       res.status(200).json({ gate: true, state: age > NONCE_MIN ? "expired" : "wait" });
       return;
     }
@@ -715,7 +1196,10 @@ export default async function handler(req, res) {
       const endpoint = String(body.endpoint || "").trim();
       if (!p || !/^https:\/\/\S{10,600}$/.test(endpoint)) { res.status(400).json({ error: "bad" }); return; }
       if (p.admin) { res.status(200).json({ ok: true, admin: true }); return; }
-      await upsert(E, "tg_devices", [{ endpoint, uid: p.uid, linked_at: new Date().toISOString() }], "endpoint");
+      // g5: прив'язуємо лише з чинним входом — і до самого входу.
+      const who = await checkToken(E, C, body.token, true, devOpts());
+      if (!who.ok) { res.status(403).json({ gate: true, ok: false, reason: who.reason || "bad" }); return; }
+      await linkDevice(E, endpoint, who.uid, who.sid);
       res.status(200).json({ ok: true });
       return;
     }
@@ -725,6 +1209,19 @@ export default async function handler(req, res) {
       if (!(await pinOk(E, body.pin))) { res.status(403).json({ error: "PIN не підійшов", code: "pin" }); return; }
       const now = Math.floor(Date.now() / 1000);
       res.status(200).json({ ok: true, token: signToken(C.sess, { u: 0, n: "організатор", t: now, a: 1, e: now + ADMIN_DAYS * 86400 }) });
+      return;
+    }
+
+    // g5: скільки пристроїв на одного учасника (організатор, з PIN).
+    if (action === "setlimit") {
+      if (!(await pinOk(E, body.pin))) { res.status(403).json({ error: "потрібен PIN організатора", code: "pin" }); return; }
+      const n = Number(body.n);
+      if (!Number.isInteger(n) || n < 1 || n > DEV_MAX) { res.status(400).json({ error: `від 1 до ${DEV_MAX}`, code: "n" }); return; }
+      const S = await sessInfo(E, true);
+      if (!S.ok) { res.status(409).json({ error: S.why === "sql" ? "спершу виконай supabase-v154.sql" : "база не відповіла — спробуй ще раз", code: "sql" }); return; }
+      await upsert(E, "tg_settings", [{ key: "devices", value: String(n), updated_at: nowIso() }], "key");
+      SESS = null; SEEN.clear();
+      res.status(200).json({ ok: true, limit: n });
       return;
     }
 
@@ -742,6 +1239,22 @@ export default async function handler(req, res) {
       out.members = members.length - leftIds.size;
       out.left = leftIds.size;
       out.recent = members.filter((m) => !leftIds.has(Number(m.uid))).slice(0, 5).map((m) => clean(m.name, 40));
+      // g5: входи — чи діє правило, межа, скільки чинних, хто переносив вхід.
+      const S = await sessInfo(E, true);
+      out.sess = S.ok ? { on: true, limit: S.limit } : { on: false, why: S.why };
+      if (S.ok) {
+        try {
+          const act = (await db(E, "GET", "tg_sessions?ended_at=is.null&select=uid")) || [];
+          out.active = act.length;
+          const since = new Date(Date.now() - 30 * 86400000).toISOString();
+          const mv = (await db(E, "GET", `tg_sessions?ended_why=eq.moved&ended_at=gt.${encodeURIComponent(since)}&select=uid`)) || [];
+          const cnt = new Map();
+          for (const x of mv) cnt.set(Number(x.uid), (cnt.get(Number(x.uid)) || 0) + 1);
+          const nameBy = new Map(members.map((m) => [Number(m.uid), clean(m.name, 40) || "учасник"]));
+          out.moved30 = mv.length;
+          out.moves = [...cnt.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([u, n]) => ({ name: nameBy.get(u) || "учасник", n }));
+        } catch { /* */ }
+      }
       let lists = null;
       try { lists = await pushLists(E); } catch (e) { out.pushError = String(e.message).slice(0, 120); }
       if (lists) {
