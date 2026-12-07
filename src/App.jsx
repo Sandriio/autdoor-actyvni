@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v154 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v156 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -6,8 +6,11 @@ import {
   Footprints, TrendingUp, TrendingDown, Users, Info, Snowflake, Phone, Send, Signal, MessageCircle,
   Waves, Building2, Camera, Settings, Pencil, Trash2, TreePine, Landmark, Bike, ClipboardCheck, Loader2, Play, Lock, Info as InfoIcon,
   GripVertical, Copy, Sparkles, Undo2, Download, Megaphone, RotateCcw, ClipboardPaste, Route, FileUp,
-  Archive, ArchiveRestore, ImagePlus, RefreshCw, LogOut, Key, Dices, Eraser
+  Archive, ArchiveRestore, ImagePlus, RefreshCw, LogOut, Key, Dices, Eraser, X
 } from "lucide-react";
+// Вікно з картою додаткових місць (v156) малюється прямо в <body>: так
+// його не зачепить жоден transform чи overflow сторінки поїздки.
+import { createPortal } from "react-dom";
 // Розрахунки маршруту з GPX/KML/Google Maps (v144) — окремим файлом.
 import * as RT from "./route-tools.js";
 
@@ -28,7 +31,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v154";
+const APP_VERSION = "v156";
 
 // ── Анімації (v146) ──────────────────────────────────────────────────
 // Сторінка поїздки виїжджає знизу, головний екран і вкладки з'являються
@@ -1235,6 +1238,10 @@ const T = {
   bonusTitle: { uk: "Додатково поруч", en: "Also nearby", de: "Auch in der Nähe", ru: "Дополнительно рядом" },
   bonusHint: { uk: "Не входить у маршрут — заходьте, якщо буде час і бажання.", en: "Not part of the route — visit if you have time.", de: "Nicht Teil der Route — bei Zeit und Lust einen Abstecher wert.", ru: "Не входит в маршрут — загляните, если будет время." },
   tapToMap: { uk: "Натисніть, щоб показати на карті", en: "Tap to show on the map", de: "Antippen, um auf der Karte zu zeigen", ru: "Нажмите, чтобы показать на карте" },
+  // v156: вікно з картою додаткових місць.
+  mapClose: { uk: "Закрити", en: "Close", de: "Schließen", ru: "Закрыть" },
+  mapZoomIn: { uk: "Наблизити", en: "Zoom in", de: "Vergrößern", ru: "Приблизить" },
+  mapZoomOut: { uk: "Віддалити", en: "Zoom out", de: "Verkleinern", ru: "Отдалить" },
   legTransfer: { uk: "Пересадка", en: "Transfer", de: "Umstieg", ru: "Пересадка" },
   legMin: { uk: "хв", en: "min", de: "Min", ru: "мин" },
   // Стан поїздів за даними Deutsche Bahn (v136)
@@ -1667,7 +1674,7 @@ const STATUS_ORDER = ["upcoming", "recruiting", "closed", "ongoing", "postponed"
 // Ручні стани — «Скасовано» і «Перенесено» — завжди сильніші: їх ставить
 // організатор, і час їх не скасовує. Решта визначається сама (v141):
 //   після дня поїздки ........................ Завершено
-//   у день поїздки з 21:00 ................... Завершено
+//   у день поїздки з 20:00 ................... Завершено
 //   у день поїздки з 08:00 ................... Триває
 //   у день поїздки до 08:00 .................. Набір закрито
 //   після дедлайну запису .................... Набір закрито
@@ -1771,7 +1778,7 @@ function XmasName({ name }) {
   );
 }
 const TRIP_ONGOING_FROM = 8 * 60;   // «Триває» — у день поїздки з 08:00
-const TRIP_DONE_FROM = 21 * 60;     // «Завершено» — з 21:00
+const TRIP_DONE_FROM = 20 * 60;     // «Завершено» — з 20:00 (v156; до того — з 21:00)
 function autoStatus(trip) {
   const manual = trip && trip.status;
   if (manual === "cancelled" || manual === "postponed") return manual;
@@ -1780,9 +1787,10 @@ function autoStatus(trip) {
   const now = berlinNow();
   if (now.date > date) return "done";
   // У день поїздки: до 08:00 набір уже закрито, з 08:00 поїздка триває,
-  // з 21:00 — завершена (v141; раніше «Триває» стояло з самої півночі).
-  // 21:00 — та сама година, що й у сповіщенні «Поїздка завершена», щоб
-  // напис на картці й повідомлення в телефоні не розходились.
+  // з 20:00 — завершена (v141; раніше «Триває» стояло з самої півночі;
+  // до v156 — з 21:00). 20:00 — та сама година, що й у сповіщенні
+  // «Поїздка завершена» (api/push-cron.js c16), щоб напис на картці й
+  // повідомлення в телефоні не розходились. Міняти обидва разом.
   if (now.date === date) {
     if (now.min >= TRIP_DONE_FROM) return "done";
     return now.min >= TRIP_ONGOING_FROM ? "ongoing" : "closed";
@@ -1805,14 +1813,23 @@ function tripIsOver(trip) {
   const date = String((trip && trip.date) || "").trim();
   return date !== "" && berlinNow().date > date;
 }
-// Вигляд «вимкненої» картки: майже без кольору й напівпрозора — крізь неї
-// проступає зелене тло сторінки, тож поруч з активними вона відступає назад.
+// Вигляд «вимкненої» картки (v156). Колір обкладинки лишається той, що
+// вибрав організатор, — картку лише притіняє темний напівпрозорий шар
+// поверх неї, тож поруч з активними вона відступає назад.
+// Раніше (v149) картка ставала майже безбарвною й напівпрозорою, і крізь
+// неї проступало зелене тло сторінки. Змішаний із зеленим, будь-який колір
+// обкладинки (фіолетовий, червоний) сірів — тому тепер шар нейтральний:
+// гасить яскравість, а відтінку не змінює.
+// Плашка стану («Завершено», «Скасовано») лежить НАД шаром і не тьмяніє.
+// Колір у неї сталий — той сіро-зелений, який вона мала досі, а не
+// похідний від обкладинки під нею: організатор попросив лишити її без змін.
 // Лише сама картка: кнопки організатора під нею лишаються звичайними.
-const CARD_OVER = { opacity: 0.6, filter: "saturate(0.2)" };
+const CARD_OVER_VEIL = { position: "absolute", inset: 0, zIndex: 1, background: "rgba(22,26,18,0.45)", pointerEvents: "none" };
+const CARD_OVER_BADGE = { position: "relative", zIndex: 2, background: "#516559", color: "#b9c3b1" };
 
 // Стан поїздки в руках організатора (v141). Звичайні стани рахуються самі
 // за годинником (autoStatus), тож у списку — «Автоматично: <стан зараз>»,
-// і цей рядок сам змінюється о 08:00 і 21:00. Вручну лишаються тільки
+// і цей рядок сам змінюється о 08:00 і 20:00. Вручну лишаються тільки
 // «Перенесено» і «Скасовано»: їх годинник знати не може.
 // Раніше тут був повний перелік станів, і список показував збережене
 // колись вручну значення, а не справжній стан: організатор бачив «Набір
@@ -2796,6 +2813,262 @@ function MeetingMap({ lat, lng, accent }) {
         <Navigation size={13} /> Google Maps
       </a>
     </div>
+  );
+}
+
+// ── Карта кількох точок: вікно «Додатково поруч» (v156) ─────────────
+// Вбудована карта OSM (MeetingMap) уміє лише ОДНУ шпильку, а у вікні
+// додаткових місць їх треба бачити всі разом. Тому тут власна карта з
+// клітинок OpenStreetMap:
+//  • лише цілі рівні масштабу й цілі пікселі — клітинки стають рівно
+//    одна до одної, без білих щілин (у Leaflet вони з'являлися саме
+//    через дробові масштаби);
+//  • місце шпильки рахуємо самі — тією ж проєкцією Меркатора, що й OSM,
+//    тож шпилька стоїть точно, а не «з'їжджає», як поверх вбудованої
+//    карти;
+//  • карту можна тягати пальцем, масштаб — кнопками «+» і «−»;
+//    натиснута шпилька вибирає своє місце.
+const TILE_PX = 256;
+const TILE_Z_MIN = 3, TILE_Z_MAX = 18;
+const mercX = (lng, z) => ((Number(lng) + 180) / 360) * TILE_PX * 2 ** z;
+const mercY = (lat, z) => {
+  const r = (Math.max(-85, Math.min(85, Number(lat))) * Math.PI) / 180;
+  return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * TILE_PX * 2 ** z;
+};
+// Найбільший масштаб, за якого всі точки вміщаються у вікно з полями.
+// Одна точка — масштаб, як у карти точки маршруту (близько 1 км навколо).
+function fitZoom(pts, w, h, pad) {
+  if (pts.length < 2) return 15;
+  for (let z = 16; z > TILE_Z_MIN; z--) {
+    const xs = pts.map((p) => mercX(p.lng, z)), ys = pts.map((p) => mercY(p.lat, z));
+    if (Math.max(...xs) - Math.min(...xs) <= w - 2 * pad && Math.max(...ys) - Math.min(...ys) <= h - 2 * pad) return z;
+  }
+  return TILE_Z_MIN;
+}
+// Шпилька з номером місця. Вістря — рівно в точці.
+function NumPin({ n, big }) {
+  const w = big ? 34 : 26, h = Math.round(w * 4 / 3);
+  return (
+    <svg width={w} height={h} viewBox="0 0 24 32" aria-hidden="true" style={{ display: "block", overflow: "visible", filter: big ? "drop-shadow(0 2px 3px rgba(0,0,0,0.35))" : "drop-shadow(0 1px 2px rgba(0,0,0,0.25))" }}>
+      <path d="M12 1C6 1 1.2 5.7 1.2 11.6c0 7.9 9.6 17.8 10.1 18.3a1 1 0 0 0 1.4 0c.5-.5 10.1-10.4 10.1-18.3C22.8 5.7 18 1 12 1z"
+        fill="#f2c200" stroke={big ? "#3d3409" : "#7a6a12"} strokeWidth={big ? 1.8 : 1.4} />
+      <text x="12" y="15.6" textAnchor="middle" fontSize={n > 9 ? 9 : 11} fontWeight="800" fill="#3d3409" fontFamily="inherit">{n}</text>
+    </svg>
+  );
+}
+function TileMap({ points, sel, onSelect }) {
+  const boxRef = useRef(null);
+  const sizeRef = useRef({ w: 0, h: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  // Що показано: масштаб і центр — у пікселях «світу» на цьому масштабі.
+  const [view, setView] = useState(null);
+  const drag = useRef(null);
+
+  // Розмір вікна карти — з ним рахуємо, які клітинки потрібні.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return undefined;
+    const read = () => {
+      const s = { w: el.clientWidth, h: el.clientHeight };
+      sizeRef.current = s;
+      setSize((o) => (o.w === s.w && o.h === s.h ? o : s));
+    };
+    read();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(read);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", read);
+    return () => window.removeEventListener("resize", read);
+  }, []);
+
+  // Перший показ: усі місця у вікні разом.
+  useEffect(() => {
+    if (view || !size.w || !size.h || points.length === 0) return;
+    const z = fitZoom(points, size.w, size.h, 48);
+    const xs = points.map((p) => mercX(p.lng, z)), ys = points.map((p) => mercY(p.lat, z));
+    // Шпилька стирчить над точкою, тож центр трохи нижче середини —
+    // верхні шпильки не впираються в край.
+    setView({ z, cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2 - 14 });
+  }, [size.w, size.h, points, view]);
+
+  // Вибрали місце в списку: якщо його не видно — підвозимо карту до нього.
+  // Видно — карта стоїть, щоб решта місць не тікала з вікна.
+  useEffect(() => {
+    const p = sel != null ? points[sel] : null;
+    if (!p) return;
+    setView((v) => {
+      if (!v) return v;
+      const { w, h } = sizeRef.current;
+      const x = mercX(p.lng, v.z) - (v.cx - w / 2), y = mercY(p.lat, v.z) - (v.cy - h / 2);
+      if (x >= 30 && x <= w - 30 && y >= 50 && y <= h - 30) return v;
+      return { ...v, cx: mercX(p.lng, v.z), cy: mercY(p.lat, v.z) - 14 };
+    });
+  }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const zoomBy = (dz) => setView((v) => {
+    if (!v) return v;
+    const z = Math.max(TILE_Z_MIN, Math.min(TILE_Z_MAX, v.z + dz));
+    const f = 2 ** (z - v.z);
+    return { z, cx: v.cx * f, cy: v.cy * f };
+  });
+
+  // Клітинки, що потрапляють у вікно. Зсув — цілий: без щілин між ними.
+  const tiles = [];
+  const pins = [];
+  let ox = 0, oy = 0;
+  if (view && size.w && size.h) {
+    ox = Math.round(view.cx - size.w / 2);
+    oy = Math.round(view.cy - size.h / 2);
+    const n = 2 ** view.z;
+    const x0 = Math.floor(ox / TILE_PX), x1 = Math.floor((ox + size.w - 1) / TILE_PX);
+    const y0 = Math.max(0, Math.floor(oy / TILE_PX)), y1 = Math.min(n - 1, Math.floor((oy + size.h - 1) / TILE_PX));
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const wx = ((tx % n) + n) % n;
+        tiles.push(
+          <img key={`${view.z}/${tx}/${ty}`} src={`https://tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`} alt="" draggable={false}
+            style={{ position: "absolute", left: tx * TILE_PX - ox, top: ty * TILE_PX - oy, width: TILE_PX, height: TILE_PX, maxWidth: "none", display: "block", userSelect: "none", pointerEvents: "none" }} />
+        );
+      }
+    }
+    points.forEach((p, i) => pins.push({ i, x: mercX(p.lng, view.z) - ox, y: mercY(p.lat, view.z) - oy }));
+  }
+
+  // Палець: тягнути — рухати карту; торкнутися — вибрати найближчу шпильку.
+  const onDown = (e) => {
+    if (!view) return;
+    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: view.cx, cy: view.cy, moved: false };
+  };
+  const onMove = (e) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 6) return;
+    if (!d.moved) {
+      d.moved = true;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* старий браузер */ }
+    }
+    setView((v) => (v ? { ...v, cx: d.cx - dx, cy: d.cy - dy } : v));
+  };
+  const onUp = (e) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || d.moved || !boxRef.current) return;
+    const r = boxRef.current.getBoundingClientRect();
+    const px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = -1, bd = 30 * 30;
+    pins.forEach((p) => {
+      const dx = px - p.x, dy = py - (p.y - 22);   // голівка шпильки, не вістря
+      if (dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = p.i; }
+    });
+    if (best >= 0) onSelect(best);
+  };
+
+  const cur = sel != null ? points[sel] : null;
+  const zoomBtn = (label, aria, dz, enabled, radius) => (
+    <button onClick={() => zoomBy(dz)} disabled={!enabled} aria-label={aria}
+      style={{
+        width: 36, height: 36, border: "none", background: "#fff", color: enabled ? C.green : C.faint,
+        fontSize: 21, fontWeight: 700, lineHeight: 1, cursor: enabled ? "pointer" : "default",
+        fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center",
+        borderRadius: radius, padding: 0,
+      }}>{label}</button>
+  );
+  // Обрана шпилька малюється останньою — поверх сусідніх.
+  const order = [...pins].sort((a, b) => (a.i === sel) - (b.i === sel));
+  return (
+    <div ref={boxRef} data-tilemap="1"
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = null; }}
+      style={{ position: "relative", height: "min(52vh, 380px)", minHeight: 230, borderRadius: 16, overflow: "hidden", border: `1px solid ${C.line}`, background: "#ece6d8", touchAction: "none", cursor: "grab", userSelect: "none", flexShrink: 0 }}>
+      {tiles}
+      {order.map((p) => {
+        const big = p.i === sel;
+        const w = big ? 34 : 26, h = Math.round(w * 4 / 3);
+        return (
+          <span key={p.i} data-pin={p.i + 1} style={{ position: "absolute", left: Math.round(p.x - w / 2), top: Math.round(p.y - (30.2 / 32) * h), pointerEvents: "none", zIndex: big ? 3 : 2 }}>
+            <NumPin n={p.i + 1} big={big} />
+          </span>
+        );
+      })}
+      <div onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
+        style={{ position: "absolute", top: 10, right: 10, zIndex: 4, display: "flex", flexDirection: "column", boxShadow: "0 2px 8px rgba(0,0,0,0.2)", borderRadius: 10, overflow: "hidden" }}>
+        {zoomBtn("+", t("mapZoomIn"), 1, Boolean(view) && view.z < TILE_Z_MAX, "10px 10px 0 0")}
+        <div style={{ height: 1, background: C.line }} />
+        {zoomBtn("−", t("mapZoomOut"), -1, Boolean(view) && view.z > TILE_Z_MIN, "0 0 10px 10px")}
+      </div>
+      {cur && (
+        <a href={gmapsUrl(cur.lat, cur.lng)} target="_blank" rel="noreferrer"
+          onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
+          style={{ position: "absolute", right: 10, bottom: 10, zIndex: 4, display: "flex", alignItems: "center", gap: 6, background: "#fff", color: C.greenDark, borderRadius: 10, padding: "7px 11px", fontSize: 12, fontWeight: 700, textDecoration: "none", boxShadow: "0 2px 8px rgba(0,0,0,0.2)" }}>
+          <Navigation size={13} /> Google Maps
+        </a>
+      )}
+      {/* Підпис джерела карти — вимога OpenStreetMap. */}
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer"
+        onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
+        style={{ position: "absolute", left: 0, bottom: 0, zIndex: 4, background: "rgba(255,255,255,0.8)", color: "#4a4a40", fontSize: 10, padding: "2px 6px", borderTopRightRadius: 6, textDecoration: "none" }}>
+        © OpenStreetMap
+      </a>
+    </div>
+  );
+}
+// Вікно з картою додаткових місць. Відкривається натисканням на місце в
+// розділі «Додатково поруч» — замість того, щоб показувати його на карті
+// маршруту вгорі, куди доводилось гортати (так попросив організатор 07.12).
+// items — лише місця з координатами: { lat, lng, name, note }.
+function BonusMapSheet({ items, sel, onSelect, onClose }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  // Поки вікно відкрите, сторінка під ним не гортається; Esc закриває.
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") closeRef.current(); };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, []);
+  return createPortal(
+    <div className="tc-overlay" data-bonus-sheet="1" onClick={onClose}
+      // Вікно живе в <body>, поза коренем застосунку, тож шрифт і колір
+      // тексту задаємо тут самі — інакше браузер підставить свій (із засічками).
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 70, display: "flex", alignItems: "flex-end", justifyContent: "center", fontFamily: "'Inter', system-ui, sans-serif", color: C.ink }}>
+      <div className="tc-sheet" role="dialog" aria-modal="true" aria-label={t("bonusTitle")} onClick={(e) => e.stopPropagation()}
+        style={{ background: C.card, width: "100%", maxWidth: 560, maxHeight: "92vh", boxSizing: "border-box", display: "flex", flexDirection: "column", borderRadius: "20px 20px 0 0", boxShadow: "0 -6px 30px rgba(0,0,0,0.25)", padding: "14px 14px calc(14px + env(safe-area-inset-bottom))" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexShrink: 0 }}>
+          <MapPin size={16} style={{ color: C.yellowInk, flexShrink: 0 }} />
+          <span style={{ flex: 1, minWidth: 0, fontSize: 15.5, fontWeight: 800, color: C.yellowInk }}>{t("bonusTitle")}</span>
+          <button onClick={onClose} aria-label={t("mapClose")}
+            style={{ width: 38, height: 38, borderRadius: 19, border: "none", background: "#fff", color: C.ink, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, boxShadow: "0 1px 4px rgba(0,0,0,0.12)" }}>
+            <X size={19} />
+          </button>
+        </div>
+        <TileMap points={items} sel={sel} onSelect={onSelect} />
+        {/* Перелік місць з тими ж номерами, що й на шпильках. Обране —
+            жовте й з описом; натиснути інше — карта покаже його. */}
+        <div style={{ overflowY: "auto", flex: "1 1 auto", minHeight: 0, marginTop: 12, display: "grid", gap: 8, alignContent: "start" }}>
+          {items.map((b, i) => {
+            const active = i === sel;
+            return (
+              <div key={i} data-bonus-row={i + 1} onClick={() => onSelect(i)}
+                style={{ display: "flex", gap: 11, alignItems: "flex-start", padding: "10px 12px", borderRadius: 12, cursor: "pointer", background: active ? C.yellowSoft : "#fff", border: `1.5px solid ${active ? C.yellow : C.line}` }}>
+                <span style={{ width: 26, height: 26, borderRadius: 13, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: active ? "#f2c200" : C.yellowSoft, color: "#3d3409", fontSize: 12.5, fontWeight: 800 }}>{i + 1}</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: active ? C.yellowInk : C.ink, lineHeight: 1.35 }}>{b.name}</div>
+                  {active && b.note && <div style={{ fontSize: 12.5, color: "#7a766a", marginTop: 3, lineHeight: 1.45 }}>{b.note}</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <button onClick={onClose}
+          style={{ marginTop: 12, flexShrink: 0, width: "100%", background: C.green, color: "#fff", border: "none", borderRadius: 11, padding: "13px", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+          {t("mapClose")}
+        </button>
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -5473,17 +5746,18 @@ function TripCard({ trip, onClick, isAdmin, onSetStatus, onSetPostponedDate, onE
     );
   }
   const left = Math.max(0, (Number(trip.spots) || 0) - takenOf(trip, counts));
-  // Завершена поїздка — тьмяна (v149). Тло картки переїжджає на її
-  // внутрішню частину: інакше крізь напівпрозору картку проступало б її ж
-  // власне світле тло, а не зелене тло сторінки.
+  // Завершена поїздка — тьмяна (v149; з v156 — у своєму кольорі). Затінок
+  // — окремий шар поверх картки (CARD_OVER_VEIL), а не прозорість самої
+  // картки: прозорість батька лягла б і на плашку «Завершено», а вона має
+  // лишатися незмінною.
   const over = tripIsOver(trip);
   return (
     <div className="tc-card" data-over={over ? "1" : undefined} style={{
-      width: "100%", borderRadius: 20, overflow: "hidden", background: over ? "transparent" : C.card,
+      width: "100%", borderRadius: 20, overflow: "hidden", background: C.card,
       boxShadow: over ? "none" : "0 2px 14px rgba(60,79,44,0.08)", marginBottom: 16,
       animationDelay: `${Math.min(Number(animIndex) || 0, 8) * 45}ms`,
     }}>
-      <div className="tc-press" onClick={onClick} style={{ cursor: "pointer", ...(over ? { background: C.card, ...CARD_OVER } : null) }}>
+      <div className="tc-press" onClick={onClick} style={{ cursor: "pointer", ...(over ? { position: "relative" } : null) }}>
         {isAdmin && isDraft(trip) && (
           <div style={{
             display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
@@ -5508,7 +5782,7 @@ function TripCard({ trip, onClick, isAdmin, onSetStatus, onSetPostponedDate, onE
               {(() => {
                 const st = autoStatus(trip);
                 return STATUS[st]?.badge ? (
-                  <span style={{ background: STATUS[st].bg, color: STATUS[st].fg, fontSize: 9, fontWeight: 700, padding: "3px 8px", borderRadius: 20, textTransform: "uppercase", letterSpacing: 0.4, whiteSpace: "nowrap" }}>{st === "postponed" ? postponedLabel(trip) : statusLabel(st)}</span>
+                  <span data-badge={over ? "over" : undefined} style={{ background: STATUS[st].bg, color: STATUS[st].fg, fontSize: 9, fontWeight: 700, padding: "3px 8px", borderRadius: 20, textTransform: "uppercase", letterSpacing: 0.4, whiteSpace: "nowrap", ...(over ? CARD_OVER_BADGE : null) }}>{st === "postponed" ? postponedLabel(trip) : statusLabel(st)}</span>
                 ) : null;
               })()}
             </span>
@@ -5546,6 +5820,7 @@ function TripCard({ trip, onClick, isAdmin, onSetStatus, onSetPostponedDate, onE
             <Users size={13} /> {left > 0 ? `${t("spotsLeft")} ${left} ${t("spotsLeftWord")}`.trim() : t("noSpots")}
           </div>
         )}
+        {over && <span aria-hidden="true" data-veil="1" style={CARD_OVER_VEIL} />}
       </div>
       {isAdmin && (
         <div style={{ borderTop: `1px solid ${C.line}`, background: "#fff" }}>
@@ -7730,6 +8005,12 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
   // Показуємо лише заповнені місця — і в списку, і на карті, щоб індекси
   // збігались і вибір не «з'їжджав» на сусідній пункт.
   const bonusPts = (trip.bonus || []).filter(bonusFilled);
+  // v156: обране місце відкриває окреме вікно з картою (BonusMapSheet), де
+  // позначені всі додаткові місця з координатами. i — номер у bonusPts.
+  const bonusGeo = bonusPts
+    .map((b, i) => ({ i, lat: parseFloat(b.lat), lng: parseFloat(b.lng), name: tc(b.name), note: tc(b.note) }))
+    .filter((p) => !isNaN(p.lat) && !isNaN(p.lng));
+  const bonusSheetIdx = bonusSel == null ? -1 : bonusGeo.findIndex((p) => p.i === bonusSel);
   const [routeSel, setRouteSel] = useState(() => {
     const i = (trip.route || []).findIndex((s) => !isNaN(parseFloat(s.lat)) && !isNaN(parseFloat(s.lng)));
     return i >= 0 ? i : null;
@@ -8016,17 +8297,19 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
                     </a>
                   )}
                 {(() => {
-                  // Одна карта на обидва списки: показує ту точку, яку
-                  // щойно натиснули — чи то з маршруту, чи то бонусну.
-                  const isBonus = bonusSel != null;
-                  const sel = isBonus ? bonusPts[bonusSel] : (routeSel != null ? trip.route[routeSel] : null);
+                  // Карта точки маршруту, яку щойно натиснули. Додаткові
+                  // місця сюди більше не потрапляють (v156): вони стоять
+                  // нижче за маршрут, і щоб побачити вибране, доводилось
+                  // гортати вгору. Тепер вони відкриваються у власному
+                  // вікні з картою (BonusMapSheet).
+                  const sel = routeSel != null ? trip.route[routeSel] : null;
                   const la = parseFloat(sel && sel.lat), ln = parseFloat(sel && sel.lng);
                   if (!sel || isNaN(la) || isNaN(ln)) return null;
                   return (
                     <div style={{ marginBottom: 14 }}>
-                      <MeetingMap lat={la} lng={ln} accent={isBonus ? "bonus" : undefined} />
-                      <p style={{ fontSize: 11.5, color: isBonus ? C.yellowInk : C.muted, fontWeight: isBonus ? 700 : 400, margin: "6px 0 0", display: "flex", alignItems: "center", gap: 6 }}>
-                        <span style={{ width: 9, height: 9, borderRadius: "50%", background: isBonus ? "#f2c200" : C.rasp, flexShrink: 0 }} />
+                      <MeetingMap lat={la} lng={ln} />
+                      <p style={{ fontSize: 11.5, color: C.muted, margin: "6px 0 0", display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ width: 9, height: 9, borderRadius: "50%", background: C.rasp, flexShrink: 0 }} />
                         {tc(sel.name)}
                       </p>
                     </div>
@@ -8038,7 +8321,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
                     const active = routeSel === i;
                     return (
                     <div key={i}
-                      onClick={() => { if (hasGeo) { setRouteSel(active ? null : i); setBonusSel(null); } }}
+                      onClick={() => { if (hasGeo) setRouteSel(active ? null : i); }}
                       style={{ display: "flex", gap: 13, paddingBottom: i === trip.route.length - 1 ? 0 : 18, position: "relative", cursor: hasGeo ? "pointer" : "default" }}>
                       {i !== trip.route.length - 1 && <div style={{ position: "absolute", left: 9, top: 22, bottom: 0, width: 2, background: C.greenLine }} />}
                       <div style={{ width: 20, height: 20, borderRadius: 20, background: active ? C.green : "#fff", border: `2px solid ${active ? C.green : C.greenLine}`, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 1, zIndex: 1 }}>
@@ -8068,8 +8351,8 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
                 </div>
                 {/* Бонусні місця. Свідомо стоять ОКРЕМО від таймлайну і без
                     з'єднувальної лінії: вони не є частиною маршруту, а лише
-                    пропозиції поруч. Обране підсвічується жовтим — тим самим
-                    кольором, що й шпилька на карті. */}
+                    пропозиції поруч. Натиснуте місце відкриває вікно з картою
+                    всіх додаткових місць (v156). */}
                 {bonusPts.length > 0 && (
                   <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px dashed ${C.greenLine}` }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
@@ -8080,23 +8363,21 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
                     <div style={{ display: "grid", gap: 8 }}>
                       {bonusPts.map((b, i) => {
                         const hasGeo = !isNaN(parseFloat(b.lat)) && !isNaN(parseFloat(b.lng));
-                        const active = bonusSel === i;
                         return (
-                          <div key={i}
-                            onClick={() => { if (hasGeo) { setBonusSel(active ? null : i); setRouteSel(null); } }}
+                          <div key={i} data-bonus={i + 1}
+                            onClick={() => { if (hasGeo) setBonusSel(i); }}
                             style={{
                               display: "flex", gap: 11, alignItems: "flex-start", padding: "11px 12px", borderRadius: 12,
-                              background: active ? C.yellowSoft : "#fff",
-                              border: `1.5px solid ${active ? C.yellow : C.line}`,
+                              background: "#fff", border: `1.5px solid ${C.line}`,
                               cursor: hasGeo ? "pointer" : "default",
                             }}>
-                            <div style={{ width: 26, height: 26, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: active ? C.yellow : C.yellowSoft, color: C.yellowInk }}>
+                            <div style={{ width: 26, height: 26, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: C.yellowSoft, color: C.yellowInk }}>
                               <MapPin size={14} />
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ fontSize: 14, fontWeight: 700, color: active ? C.yellowInk : C.ink }}>{tc(b.name)}</div>
+                              <div style={{ fontSize: 14, fontWeight: 700, color: C.ink }}>{tc(b.name)}</div>
                               {tc(b.note) && <div style={{ fontSize: 12.5, color: "#7a766a", marginTop: 2, lineHeight: 1.4 }}>{tc(b.note)}</div>}
-                              {hasGeo && !active && <div style={{ fontSize: 11, color: C.yellowInk, fontWeight: 700, marginTop: 3 }}>{t("tapToMap")}</div>}
+                              {hasGeo && <div style={{ fontSize: 11, color: C.yellowInk, fontWeight: 700, marginTop: 3 }}>{t("tapToMap")}</div>}
                             </div>
                           </div>
                         );
@@ -8240,7 +8521,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
               <SituationPush trip={trip} kind={trip.status} pin={adminPin} />
             )}
             <p style={{ fontSize: 11.5, color: C.muted, margin: "0 0 4px", lineHeight: 1.45 }}>
-              Стан змінюється сам: до дедлайну — «Набір у групу», після — «Набір закрито», у день поїздки з 08:00 — «Триває», з 21:00 — «Завершено» (і поїздка переходить у «Минулі»). Вручну — лише «Перенесено» чи «Скасовано».
+              Стан змінюється сам: до дедлайну — «Набір у групу», після — «Набір закрито», у день поїздки з 08:00 — «Триває», з 20:00 — «Завершено» (і поїздка переходить у «Минулі»). Вручну — лише «Перенесено» чи «Скасовано».
             </p>
             {/* Копія — тут, а не в шапці поруч із «Редагувати»: утрьох
                 кнопки в шапці не вміщаються на вузькому телефоні. */}
@@ -8294,6 +8575,12 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
           </button>
         </div>
       </div>
+      {/* v156: вікно з картою додаткових місць. */}
+      {bonusSheetIdx >= 0 && (
+        <BonusMapSheet items={bonusGeo} sel={bonusSheetIdx}
+          onSelect={(k) => { if (bonusGeo[k]) setBonusSel(bonusGeo[k].i); }}
+          onClose={() => setBonusSel(null)} />
+      )}
     </div>
   );
 }
@@ -9533,6 +9820,9 @@ function TripForm({ initial, onSave, onCancel, others, pin }) {
     { name: "Помаранчевий", v: "linear-gradient(118deg, #b05c06 0%, #d37412 36%, #de9226 64%, #e6bd5d 100%)" },
     { name: "Червоний", v: "linear-gradient(118deg, #951333 0%, #bf0c20 32%, #cf2a26 54%, #db7d4e 82%, #c5a566 100%)" },
     { name: "Бірюзово-лаймовий", v: "radial-gradient(130% 130% at 90% 95%, rgba(215,217,21,0.45) 0%, rgba(215,217,21,0) 55%), linear-gradient(125deg, #1f8877 0%, #1d8f7e 32%, #45ab6e 60%, #84be47 82%, #cdd419 100%)" },
+    // v156: за зразком організатора — від темного фіолетового вгорі ліворуч
+    // до ліловорожевого внизу праворуч (кольори зняті з картинки-зразка).
+    { name: "Фіолетовий", v: "linear-gradient(135deg, #401a6f 0%, #6a2979 50%, #953984 100%)" },
   ];
   const placeTypes = [
     { k: "mountain", n: "Гори" }, { k: "lake", n: "Озеро" },
@@ -10469,7 +10759,7 @@ function enablePinchZoom() {
 export default function App() {
   useEffect(() => { enablePinchZoom(); }, []);
   // Стан поїздки рахується за годинником (autoStatus). Щоб «Триває» о 08:00
-  // і «Завершено» о 21:00 з'являлися без перезапуску, раз на хвилину й при
+  // і «Завершено» о 20:00 з'являлися без перезапуску, раз на хвилину й при
   // поверненні в застосунок екран просто перемальовується (v141).
   const [, setClockTick] = useState(0);
   useEffect(() => {
