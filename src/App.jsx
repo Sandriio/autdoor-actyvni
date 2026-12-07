@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v156 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v157 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -31,7 +31,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v156";
+const APP_VERSION = "v157";
 
 // ── Анімації (v146) ──────────────────────────────────────────────────
 // Сторінка поїздки виїжджає знизу, головний екран і вкладки з'являються
@@ -1820,12 +1820,58 @@ function tripIsOver(trip) {
 // неї проступало зелене тло сторінки. Змішаний із зеленим, будь-який колір
 // обкладинки (фіолетовий, червоний) сірів — тому тепер шар нейтральний:
 // гасить яскравість, а відтінку не змінює.
-// Плашка стану («Завершено», «Скасовано») лежить НАД шаром і не тьмяніє.
-// Колір у неї сталий — той сіро-зелений, який вона мала досі, а не
-// похідний від обкладинки під нею: організатор попросив лишити її без змін.
+// Плашка стану («Завершено», «Скасовано») — точно така, як на активній
+// поїздці (OverBadge, v157): не тьмяніє й не перефарбовується. У v156 вона
+// була сталого сіро-зеленого кольору — організатор попросив як на активній.
 // Лише сама картка: кнопки організатора під нею лишаються звичайними.
 const CARD_OVER_VEIL = { position: "absolute", inset: 0, zIndex: 1, background: "rgba(22,26,18,0.45)", pointerEvents: "none" };
-const CARD_OVER_BADGE = { position: "relative", zIndex: 2, background: "#516559", color: "#b9c3b1" };
+// Плашка стану на «вимкненій» картці (v157). Має виглядати рівно як на активній:
+// напівпрозора темна поверх ЯСКРАВОЇ обкладинки, білий напис (так попросив
+// організатор 07.12, показавши плашку «Набір у групу»). Але обкладинку під
+// нею притіняє затінок картки. Тому плашка лежить над затінком і несе в
+// собі копію обкладинки (той самий фон, розміром і місцем — як обкладинка),
+// а поверх неї — свій звичайний темний шар. Місце плашки в обкладинці
+// міряємо після розкладки й при кожній зміні розміру (мова, шрифт, ширина
+// екрана) — з точністю до частки пікселя, з поправкою на масштаб (картка
+// трохи стискається під пальцем). Обкладинка — найближчий предок з
+// position: relative, від неї й міряємо.
+function OverBadge({ cover, style, children }) {
+  const ref = useRef(null);      // сама плашка
+  const frameRef = useRef(null); // невидима рамка розміром з обкладинку
+  const [g, setG] = useState(null);   // { x, y } плашки в обкладинці, { W, H } обкладинки
+  React.useLayoutEffect(() => {
+    const b = ref.current, f = frameRef.current;
+    if (!b || !f) return undefined;
+    const read = () => {
+      if (!f.offsetWidth) return;
+      const br = b.getBoundingClientRect(), fr = f.getBoundingClientRect();
+      const k = fr.width / f.offsetWidth || 1;
+      const r2 = (v) => Math.round(v * 100) / 100;
+      const n = { x: r2((br.left - fr.left) / k), y: r2((br.top - fr.top) / k), W: r2(fr.width / k), H: r2(fr.height / k) };
+      setG((o) => (o && o.x === n.x && o.y === n.y && o.W === n.W && o.H === n.H ? o : n));
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(read);
+    ro.observe(b);
+    ro.observe(f);
+    if (b.parentElement) ro.observe(b.parentElement);
+    return () => ro.disconnect();
+  }, []);
+  // Яскрава копія обкладинки й темний шар — УСЕРЕДИНІ плашки, під
+  // написом: плашка обрізає їх своїм заокругленням (overflow: hidden), тож
+  // край один і чистий — без світлого обідка, який лишала окрема латка.
+  return (
+    <>
+      <span ref={frameRef} aria-hidden="true" style={{ position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }} />
+      <span ref={ref} data-badge="over" style={{ ...style, background: "transparent", position: "relative", zIndex: 2, overflow: "hidden", isolation: "isolate" }}>
+        {g && <span aria-hidden="true" data-badge-cover="1" style={{ position: "absolute", left: -g.x, top: -g.y, width: g.W, height: g.H, background: cover, zIndex: -1, pointerEvents: "none" }} />}
+        <span aria-hidden="true" style={{ position: "absolute", inset: 0, background: style.background, zIndex: -1, pointerEvents: "none" }} />
+        {children}
+      </span>
+    </>
+  );
+}
 
 // Стан поїздки в руках організатора (v141). Звичайні стани рахуються самі
 // за годинником (autoStatus), тож у списку — «Автоматично: <стан зараз>»,
@@ -5781,9 +5827,11 @@ function TripCard({ trip, onClick, isAdmin, onSetStatus, onSetPostponedDate, onE
               }}>{dateWithWeekday(trip)}</span>
               {(() => {
                 const st = autoStatus(trip);
-                return STATUS[st]?.badge ? (
-                  <span data-badge={over ? "over" : undefined} style={{ background: STATUS[st].bg, color: STATUS[st].fg, fontSize: 9, fontWeight: 700, padding: "3px 8px", borderRadius: 20, textTransform: "uppercase", letterSpacing: 0.4, whiteSpace: "nowrap", ...(over ? CARD_OVER_BADGE : null) }}>{st === "postponed" ? postponedLabel(trip) : statusLabel(st)}</span>
-                ) : null;
+                if (!STATUS[st]?.badge) return null;
+                const bs = { background: STATUS[st].bg, color: STATUS[st].fg, fontSize: 9, fontWeight: 700, padding: "3px 8px", borderRadius: 20, textTransform: "uppercase", letterSpacing: 0.4, whiteSpace: "nowrap" };
+                const label = st === "postponed" ? postponedLabel(trip) : statusLabel(st);
+                // Завершена — плашка над затінком, як на активній (OverBadge).
+                return over ? <OverBadge cover={trip.heroGradient} style={bs}>{label}</OverBadge> : <span style={bs}>{label}</span>;
               })()}
             </span>
             <span style={{
@@ -9823,6 +9871,10 @@ function TripForm({ initial, onSave, onCancel, others, pin }) {
     // v156: за зразком організатора — від темного фіолетового вгорі ліворуч
     // до ліловорожевого внизу праворуч (кольори зняті з картинки-зразка).
     { name: "Фіолетовий", v: "linear-gradient(135deg, #401a6f 0%, #6a2979 50%, #953984 100%)" },
+    // v157: ще два за зразками. Малиново-помаранчевий — коло від
+    // лівого верхнього кута (так у зразку); гірчично-сірий — зліва направо.
+    { name: "Малиново-помаранчевий", v: "radial-gradient(circle at 0% 0%, #e10a50 0%, #d9394a 50%, #d26743 100%)" },
+    { name: "Гірчично-сірий", v: "linear-gradient(90deg, #beae1a 0%, #8b8339 50%, #585957 100%)" },
   ];
   const placeTypes = [
     { k: "mountain", n: "Гори" }, { k: "lake", n: "Озеро" },
