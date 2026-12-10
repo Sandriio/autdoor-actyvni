@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v162 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v163 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -31,7 +31,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v162";
+const APP_VERSION = "v163";
 
 // ── Анімації (v146) ──────────────────────────────────────────────────
 // Сторінка поїздки виїжджає знизу, головний екран і вкладки з'являються
@@ -8627,8 +8627,8 @@ const BLANK_TRIP = () => ({
   legs: [{ from: "", fromTime: "", platform: "", train: "", to: "", toTime: "", toPlatform: "", transfer: "" }],
   priceNote: "",
   contact: { name: "Андрій", role: "Організатор поїздки", telegram: "@tropa_club", phone: "+49 155 617 12359" },
-  // Колір нової поїздки — «Блакитний» з набору v162 (і до того був блакитний).
-  heroGradient: "linear-gradient(135deg, #0cb2de 0%, #0b718c 100%)",
+  // Колір нової поїздки — «Блакитний» з набору (v163; і до того був блакитний).
+  heroGradient: "linear-gradient(135deg, #0b718c 0%, #0cb2de 100%)",
   coords: { lat: 47.5, lng: 11.0 },
   meetingPoint: "",
   meetTime: "",
@@ -9841,7 +9841,9 @@ function TripForm({ initial, onSave, onCancel, others, pin }) {
     { name: "Фіолетовий", v: "linear-gradient(135deg, #2a0050 0%, #7f2acc 100%)" },
     { name: "Червоний", v: "linear-gradient(135deg, #731919 0%, #e52b2b 100%)" },
     { name: "Бурштиновий", v: "radial-gradient(circle at 0% 0%, #a56d0c 0%, #d58e14 100%)" },
-    { name: "Блакитний", v: "linear-gradient(135deg, #0cb2de 0%, #0b718c 100%)" },
+    // v163: блакитний навпаки — темний бірюзовий угорі ліворуч, яскравий
+    // блакитний унизу праворуч (новий PDF організатора, 10.12; у v162 — навпаки).
+    { name: "Блакитний", v: "linear-gradient(135deg, #0b718c 0%, #0cb2de 100%)" },
     { name: "Сірий", v: "linear-gradient(135deg, #303643 0%, #a5acb9 100%)" },
   ];
   const placeTypes = [
