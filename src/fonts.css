@@ -1,79 +1,68 @@
-/* ═══ Tropa Club · src/fonts.css · ВЕРСІЯ f2 (v166) ═══
-   f2 — файли шрифтів лежать прямо в папці src, поруч із цим файлом (у f1
-        були в підпапці src/fonts, і вона не потрапила на GitHub: шрифт не
-        завантажувався, телефони показували системний). Тепер усе
-        завантажується в одну папку src — без вкладених папок.
+/* ═══ Tropa Club · src/fonts.css · ВЕРСІЯ f3 (v167) ═══
+   f3 — увесь застосунок на Nunito Sans (так попросив організатор 20.12;
+        Plus Jakarta Sans не має кирилиці, тож українські слова показував
+        би системний шрифт). Montserrat і Unbounded (f1–f2) більше не
+        підключаються — їхні файли в src можна видалити.
+   f2 — файли шрифтів лежать прямо в папці src, поруч із цим файлом, без
+        вкладеної папки (у f1 підпапка src/fonts не потрапила на GitHub).
 
-   Шрифти застосунку — лежать тут же, у src, а не тягнуться з Google
-   Fonts. Так вони не залежать від чужого сервера, а телефони учасників
-   не передають Google свою адресу при кожному відкритті.
+   Шрифт лежить тут же, у src, а не тягнеться з Google Fonts: не залежить
+   від чужого сервера, а телефони учасників не передають Google свою
+   адресу при кожному відкритті.
 
-   Montserrat — основний: увесь текст застосунку.
-   Unbounded — акцентний: назви вікон, заголовки, великі години.
-   Обидва — з українськими літерами (і, ї, є, ґ) та німецькими (ä, ö, ü, ß);
-   ліцензія SIL Open Font License 1.1 (файл fonts-OFL.txt поруч).
+   Nunito Sans — з українськими літерами (і, ї, є, ґ) та німецькими
+   (ä, ö, ü, ß); ліцензія SIL Open Font License 1.1 (файл fonts-OFL.txt
+   поруч). Один змінний файл на кожну абетку — усі товщини від 200 до 1000.
 
    unicode-range: браузер завантажує лише ті частини шрифту, чиї літери
    справді є на сторінці. Латиниця й кирилиця — завжди, розширена латиниця
    (ł, č, ő…) — тільки коли трапиться така літера.
 
-   ⚠️ Без файлів *.woff2 у папці src застосунок однаково збереться й
-   працюватиме, але системним шрифтом. Організатор тоді бачить на
-   головному екрані попередження «Шрифти не завантажились» (App.jsx v166). */
+   ⚠️ Без файлів nunito-sans-*.woff2 у папці src застосунок однаково
+   збереться й працюватиме, але системним шрифтом. Організатор тоді бачить
+   на головному екрані попередження «Шрифт не завантажився» (App.jsx). */
 
 @font-face {
-  font-family: 'Montserrat';
+  font-family: 'Nunito Sans';
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url(./montserrat-cyrillic-wght-normal.woff2) format('woff2-variations'),
-       url(./montserrat-cyrillic-wght-normal.woff2) format('woff2');
+  font-weight: 200 1000;
+  src: url(./nunito-sans-cyrillic-wght-normal.woff2) format('woff2-variations'),
+       url(./nunito-sans-cyrillic-wght-normal.woff2) format('woff2');
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 @font-face {
-  font-family: 'Montserrat';
+  font-family: 'Nunito Sans';
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url(./montserrat-latin-ext-wght-normal.woff2) format('woff2-variations'),
-       url(./montserrat-latin-ext-wght-normal.woff2) format('woff2');
+  font-weight: 200 1000;
+  src: url(./nunito-sans-latin-ext-wght-normal.woff2) format('woff2-variations'),
+       url(./nunito-sans-latin-ext-wght-normal.woff2) format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: 'Montserrat';
+  font-family: 'Nunito Sans';
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url(./montserrat-latin-wght-normal.woff2) format('woff2-variations'),
-       url(./montserrat-latin-wght-normal.woff2) format('woff2');
+  font-weight: 200 1000;
+  src: url(./nunito-sans-latin-wght-normal.woff2) format('woff2-variations'),
+       url(./nunito-sans-latin-wght-normal.woff2) format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-@font-face {
-  font-family: 'Unbounded';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 900;
-  src: url(./unbounded-cyrillic-wght-normal.woff2) format('woff2-variations'),
-       url(./unbounded-cyrillic-wght-normal.woff2) format('woff2');
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-@font-face {
-  font-family: 'Unbounded';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 900;
-  src: url(./unbounded-latin-wght-normal.woff2) format('woff2-variations'),
-       url(./unbounded-latin-wght-normal.woff2) format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-/* Увесь застосунок — Montserrat. Кнопки й поля вводу самі шрифт не
+/* Увесь застосунок — Nunito Sans. Кнопки й поля вводу самі шрифт не
    успадковують (браузер дає їм системний), тож їм — явно. Вага 500
-   (Medium) за замовчуванням: на телефоні вона читається краще за 400. */
+   (Medium) за замовчуванням: на телефоні вона читається краще за 400.
+
+   font-size-adjust: у Nunito Sans малі літери нижчі, ніж були в Montserrat
+   (висота «x» 0,48 проти 0,52 розміру), і з тими самими числами текст
+   виглядав би дрібнішим. Ця властивість вирівнює висоту малих літер до
+   колишньої, тож збільшений у v165 розмір тексту зберігається. Старі
+   браузери властивість просто пропускають — текст у них трохи менший. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
-  font-family: 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-weight: 500;
+  font-size-adjust: 0.517;
 }
-button, input, select, textarea { font-family: inherit; }
+button, input, select, textarea { font-family: inherit; font-size-adjust: inherit; }

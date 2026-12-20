@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v166 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v167 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -7,7 +7,7 @@ import {
   Waves, Building2, Camera, Settings, Pencil, Trash2, TreePine, Landmark, Bike, ClipboardCheck, Loader2, Play, Lock, Info as InfoIcon,
   GripVertical, Copy, Sparkles, Undo2, Download, Megaphone, RotateCcw, ClipboardPaste, Route, FileUp,
   Archive, ArchiveRestore, ImagePlus, RefreshCw, LogOut, Key, Dices, Eraser, X,
-  Bus, ChevronDown, Check, Bell, BellRing, LocateFixed, ExternalLink, Power
+  Bus, ChevronDown, Check, Bell, BellRing
 } from "lucide-react";
 // Вікно з картою додаткових місць (v156) малюється прямо в <body>: так
 // його не зачепить жоден transform чи overflow сторінки поїздки.
@@ -34,15 +34,17 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v166";
+const APP_VERSION = "v167";
 
-// ── Шрифти (v165) ────────────────────────────────────────────────────
-// FONT — основний (Montserrat) для всього тексту. FONT_ACCENT — акцентний
-// (Unbounded): назви вікон, заголовки поїздок, великі години. Самі файли
-// шрифтів (*.woff2) — прямо в папці src (з v166; у v165 були в src/fonts),
+// ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
+// Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
+// v165–v166 були Montserrat і Unbounded). FONT — для всього тексту.
+// FONT_ACCENT — те саме сімейство для назв вікон, заголовків поїздок і
+// великих годин: їх виділяє більша товщина (800–900) і розмір, а не інший
+// шрифт. Файли шрифту (nunito-sans-*.woff2) — прямо в папці src,
 // підключає їх src/fonts.css.
-const FONT = "'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-const FONT_ACCENT = "'Unbounded', 'Montserrat', system-ui, sans-serif";
+const FONT = "'Nunito Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+const FONT_ACCENT = FONT;
 
 // ── Анімації (v146) ──────────────────────────────────────────────────
 // Сторінка поїздки виїжджає знизу, головний екран і вкладки з'являються
@@ -87,10 +89,7 @@ const TC_CSS = `
    на кілька секунд — рух помічають навіть краєм ока. */
 @keyframes tcBell { 0%, 72%, 100% { transform: rotate(0); } 76% { transform: rotate(16deg); } 80% { transform: rotate(-13deg); } 84% { transform: rotate(9deg); } 88% { transform: rotate(-6deg); } 92% { transform: rotate(2deg); } }
 .tc-bell { animation: tcBell 3.4s ease-in-out infinite; transform-origin: 50% 12%; }
-/* v165: «Знайти організатора» — пульс біля позначки «наживо». */
-@keyframes tcLive { 0% { box-shadow: 0 0 0 0 rgba(177,40,75,0.55); } 70% { box-shadow: 0 0 0 9px rgba(177,40,75,0); } 100% { box-shadow: 0 0 0 0 rgba(177,40,75,0); } }
-.tc-live { animation: tcLive 1.8s ease-out infinite; }
-@media (prefers-reduced-motion: reduce) { .tc-bell, .tc-live { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .tc-bell { animation: none !important; } }
 `;
 if (typeof document !== "undefined" && !document.getElementById("tc-anim")) {
   try {
@@ -499,7 +498,7 @@ function pushFailText(r) {
 // album — альбом поїздки в «Медіаконтенті» (&album=<тека Диска>, v139).
 const GO_CACHE = "tropa-go";     // ті самі назви, що в public/sw.js
 const GO_KEY = "/__tropa-go";
-const GO_PLACES = ["top", "booking", "meeting", "contact", "manage", "home", "photos", "guests", "travel", "album", "find"];
+const GO_PLACES = ["top", "booking", "meeting", "contact", "manage", "home", "photos", "guests", "travel", "album"];
 const goLink = (tripId, to) =>
   `/?trip=${encodeURIComponent(String(tripId))}${to ? `&to=${to}` : ""}`;
 function parseGo(href) {
@@ -1258,11 +1257,6 @@ const T = {
   jpTrack: { uk: "кол.", en: "pl.", de: "Gl.", ru: "пут." },
   retTitle: { uk: "Відправлення назад", en: "Return departure", de: "Rückfahrt", ru: "Отправление назад" },
   retNote: { uk: "Це загальний час відправлення назад, він залежить від ситуації і може відрізнятися. Для уточнення вашого часу зверніться до організатора.", en: "This is the general return departure time. It depends on the day and may differ — ask the organiser to confirm yours.", de: "Das ist die allgemeine Rückfahrzeit. Sie kann je nach Situation abweichen — fragen Sie die Organisation nach Ihrer.", ru: "Это общее время отправления назад, оно зависит от ситуации и может отличаться. Для уточнения вашего времени обратитесь к организатору." },
-  fndTitle: { uk: "Знайти організатора", en: "Find the organiser", de: "Organisator finden", ru: "Найти организатора" },
-  fndText: { uk: "Ви заблукали або терміново потрібен організатор, а його немає? Натисніть та знайдіть його", en: "Lost, or urgently need the organiser and can't see him? Tap to find him", de: "Verlaufen oder brauchen Sie dringend den Organisator, aber er ist nicht da? Tippen Sie, um ihn zu finden", ru: "Заблудились или срочно нужен организатор, а его нет рядом? Нажмите и найдите его" },
-  fndBtn: { uk: "Відкрити карту", en: "Open the map", de: "Karte öffnen", ru: "Открыть карту" },
-  fndLive: { uk: "Наживо", en: "Live", de: "Live", ru: "Онлайн" },
-  fndGone: { uk: "Організатор уже не ділиться своїм місцем: поїздка завершилась або відстеження вимкнене.", en: "The organiser is no longer sharing their location: the trip is over or sharing was turned off.", de: "Der Organisator teilt seinen Standort nicht mehr: Der Ausflug ist vorbei oder die Freigabe wurde beendet.", ru: "Организатор больше не делится местоположением: поездка завершилась или отслеживание выключено." },
   jpFromLabel: { uk: "Звідки ви їдете?", en: "Where are you travelling from?", de: "Von wo fahren Sie los?", ru: "Откуда вы едете?" },
   jpCount: { uk: "Варіантів:", en: "Options:", de: "Optionen:", ru: "Вариантов:" },
   jpPick: { uk: "Натисніть, щоб змінити", en: "Tap to change", de: "Antippen zum Ändern", ru: "Нажмите, чтобы изменить" },
@@ -1334,7 +1328,8 @@ const T = {
   enter: { uk: "Увійти", en: "Enter", de: "Eintreten", ru: "Войти" },
   // statuses
   stSoon: { uk: "Запис незабаром", en: "Sign-up soon", de: "Anmeldung bald", ru: "Запись скоро" },
-  bkSoon: { uk: "Запис почнеться з {d} о 18:00 (у понеділок за 2 тижні до дати поїздки).", en: "Sign-up opens on {d} at 18:00 (on the Monday two weeks before the trip).", de: "Die Anmeldung beginnt am {d} um 18:00 Uhr (am Montag zwei Wochen vor dem Ausflug).", ru: "Запись начнётся с {d} в 18:00 (в понедельник за 2 недели до даты поездки)." },
+  // v167: без хвоста «(у понеділок за 2 тижні до дати поїздки)» — так попросив організатор.
+  bkSoon: { uk: "Запис почнеться з {d} о 18:00.", en: "Sign-up opens on {d} at 18:00.", de: "Die Anmeldung beginnt am {d} um 18:00 Uhr.", ru: "Запись начнётся с {d} в 18:00." },
   bkSoonPush: { uk: "Щойно запис відкриється, прийде сповіщення.", en: "You'll get a notification as soon as sign-up opens.", de: "Sobald die Anmeldung öffnet, kommt eine Benachrichtigung.", ru: "Как только запись откроется, придёт уведомление." },
   bkSoonPushOff: { uk: "Увімкніть сповіщення на головному екрані — повідомимо, щойно запис відкриється.", en: "Turn on notifications on the home screen — we'll let you know when sign-up opens.", de: "Aktivieren Sie die Benachrichtigungen auf dem Startbildschirm — wir melden uns, sobald die Anmeldung öffnet.", ru: "Включите уведомления на главном экране — сообщим, как только запись откроется." },
   bkSoonErr: { uk: "Запис ще не почався. Спробуйте, коли він відкриється.", en: "Sign-up hasn't opened yet. Please try again once it opens.", de: "Die Anmeldung hat noch nicht begonnen. Bitte versuchen Sie es, sobald sie öffnet.", ru: "Запись ещё не началась. Попробуйте, когда она откроется." },
@@ -2582,9 +2577,9 @@ function TrainLegs({ legs: rawLegs, statuses, transfers, admin }) {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ fontFamily: FONT_ACCENT, fontSize: 20, fontWeight: 600, letterSpacing: -0.3, color: C.ink }}>{first.fromTime || "—"}</span>
+              <span style={{ fontFamily: FONT_ACCENT, fontSize: 20, fontWeight: 800, letterSpacing: -0.2, color: C.ink }}>{first.fromTime || "—"}</span>
               <span style={{ fontSize: 15, color: C.faint }}>→</span>
-              <span style={{ fontFamily: FONT_ACCENT, fontSize: 20, fontWeight: 600, letterSpacing: -0.3, color: C.ink }}>{last.toTime || "—"}</span>
+              <span style={{ fontFamily: FONT_ACCENT, fontSize: 20, fontWeight: 800, letterSpacing: -0.2, color: C.ink }}>{last.toTime || "—"}</span>
             </div>
             <div style={{ fontSize: 14, color: C.inkSoft, marginTop: 3, lineHeight: 1.35 }}>
               {first.from || "—"} → {last.to || "—"}
@@ -2739,7 +2734,7 @@ function JourneyPicker({ journeys, statuses, transfers, admin, sel, onSel, open,
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 16, fontWeight: 700, color: C.ink, lineHeight: 1.3, overflowWrap: "anywhere" }}>{x.from}</span>
                   <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: C.inkSoft, marginTop: 3 }}>
-                    <span style={{ fontFamily: FONT_ACCENT, fontWeight: 600, letterSpacing: -0.2 }}>{x.dep} → {x.arr}</span>
+                    <span style={{ fontFamily: FONT_ACCENT, fontWeight: 800, letterSpacing: -0.1 }}>{x.dep} → {x.arr}</span>
                     {x.total ? <span style={{ color: C.muted }}> · {x.total}</span> : null}
                   </span>
                 </span>
@@ -3355,7 +3350,7 @@ function PushToggle({ where = "bottom" }) {
               <span className="tc-bell" style={{ display: "flex" }}><BellRing size={27} /></span>
             </span>
             <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: "block", fontFamily: FONT_ACCENT, fontSize: 18, fontWeight: 700, color: C.greenDark, lineHeight: 1.2, letterSpacing: -0.3 }}>{t("pnCtaTitle")}</span>
+              <span style={{ display: "block", fontFamily: FONT_ACCENT, fontSize: 18, fontWeight: 800, color: C.greenDark, lineHeight: 1.2, letterSpacing: -0.2 }}>{t("pnCtaTitle")}</span>
               <span style={{ display: "block", fontSize: 14.5, fontWeight: 600, color: err ? C.rasp : "#4d4512", marginTop: 5, lineHeight: 1.4 }}>{err || t("pnNote")}</span>
             </span>
           </div>
@@ -5334,7 +5329,7 @@ function UsefulTab({ isAdmin, adminPin, appLang }) {
 
   return (
     <div style={{ background: C.card, borderRadius: 18, padding: 16, marginBottom: 16 }}>
-      <h2 style={{ margin: "0 0 14px", fontFamily: FONT_ACCENT, fontSize: 17.5, fontWeight: 600, letterSpacing: -0.3, color: C.ink, lineHeight: 1.35 }}>{t("usIntro")}</h2>
+      <h2 style={{ margin: "0 0 14px", fontFamily: FONT_ACCENT, fontSize: 17.5, fontWeight: 800, letterSpacing: -0.2, color: C.ink, lineHeight: 1.35 }}>{t("usIntro")}</h2>
       {note !== "" && <p style={{ fontSize: 13, color: C.rasp, margin: "0 0 10px", lineHeight: 1.45 }}>{note}</p>}
       {/* Перемикач мови плакатів — для всіх, не лише для організатора:
           плакати бувають різними мовами, і обирати, якою читати, має
@@ -5575,7 +5570,7 @@ function TgGate({ why, onIn, lang, setLang }) {
       <div style={{ maxWidth: 440, margin: "0 auto", padding: "calc(34px + env(safe-area-inset-top)) 18px calc(30px + env(safe-area-inset-bottom))" }}>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", marginBottom: 22 }}>
           <img data-logo-press="gate" src={LOGO} alt={t("appName")} draggable={false} {...logoPress} style={{ ...LOGO_PRESS_STYLE, width: 84, height: 84, borderRadius: 20, objectFit: "cover", border: "1.5px solid rgba(253,228,70,0.45)", boxShadow: "0 4px 14px rgba(0,0,0,0.2)" }} />
-          <h1 style={{ margin: "14px 0 4px", fontFamily: FONT_ACCENT, fontSize: 25, fontWeight: 700, color: "#fff", letterSpacing: -0.6 }}>{t("appName")}</h1>
+          <h1 style={{ margin: "14px 0 4px", fontFamily: FONT_ACCENT, fontSize: 26, fontWeight: 900, color: "#fff", letterSpacing: -0.4 }}>{t("appName")}</h1>
           <p style={{ margin: 0, fontSize: 15, color: "rgba(255,255,255,0.75)" }}>{t("appSubtitle")}</p>
         </div>
         <div className="tc-sheet" style={{ background: C.card, borderRadius: 20, padding: "20px 18px", boxShadow: "0 6px 24px rgba(0,0,0,0.18)" }}>
@@ -6062,7 +6057,7 @@ function TripCard({ trip, onClick, isAdmin, onSetStatus, onSetPostponedDate, onE
             }}>{placeIcon(trip.placeType, 26)}</span>
           </div>
           <div style={{ color: "#fff" }}>
-            <div style={{ fontFamily: FONT_ACCENT, fontSize: 21, fontWeight: 700, lineHeight: 1.15, letterSpacing: -0.5, overflowWrap: "break-word" }}>{tc(trip.title)}</div>
+            <div style={{ fontFamily: FONT_ACCENT, fontSize: 22, fontWeight: 900, lineHeight: 1.15, letterSpacing: -0.3, overflowWrap: "break-word" }}>{tc(trip.title)}</div>
             <div style={{ fontSize: 14.5, fontWeight: 600, opacity: 0.94, marginTop: 4 }}>{tc(trip.subtitle)}</div>
           </div>
         </div>
@@ -8261,185 +8256,6 @@ function TelegramAnnounce({ trip, pin, taken }) {
   );
 }
 
-// ── «Знайти організатора» (v165) ─────────────────────────────────────
-// У людних місцях група розбігається. Організатор на поїздку (і лише на
-// неї) вмикає в режимі організатора посилання на своє місце з Google
-// Maps — учасники бачать угорі поїздки плашку «Знайти організатора», а
-// натискання відкриває карту з його маячком. Учасникам поїздки ще й
-// приходить сповіщення; натискання на нього веде туди ж.
-//
-// Сам застосунок нічого не відстежує й нічого не вмикає у фоні: місцем
-// ділиться Google Maps на телефоні організатора — стільки годин, скільки
-// він там обрав (посиланням — не більше доби), і припиняє сам. Плашка
-// зникає о 20:00 у день поїздки, разом зі станом «Завершено», або щойно
-// організатор вимкне.
-//
-// Посилання лежить у самій поїздці (поле find), а поїздки з v147 віддає
-// лише сервер і лише учасникам Telegram-групи.
-const findOn = (trip) => {
-  const f = trip && trip.find;
-  return Boolean(f && f.on && /^https:\/\//i.test(String(f.url || "")));
-};
-const findActive = (trip) => findOn(trip) && !tripIsOver(trip) && !isArchived(trip);
-// Посилання з Google Maps: maps.app.goo.gl/…, goo.gl/maps/…, google.com/maps/…
-function findUrlCheck(v) {
-  const s0 = String(v || "").trim();
-  if (s0 === "") return { ok: false, why: "" };
-  // Буфер обміну Google Maps часом додає текст перед посиланням — беремо саме посилання.
-  const m = s0.match(/https?:\/\/\S+/i);
-  let u;
-  try { u = new URL(m ? m[0] : s0); } catch { return { ok: false, why: "Це не схоже на посилання. Скопіюйте його в Google Maps ще раз." }; }
-  if (u.protocol !== "https:") return { ok: false, why: "Потрібне посилання, що починається з https://" };
-  const h = u.hostname.toLowerCase();
-  const google = /(^|\.)goo\.gl$/.test(h) || (/(^|\.)google\.[a-z.]+$/.test(h) && (/^\/maps/.test(u.pathname) || h.startsWith("maps.")));
-  return { ok: true, google, url: u.href };
-}
-
-// Плашка для учасника — угорі сторінки поїздки, поки відстеження ввімкнене.
-function FindOrganizerCard({ trip }) {
-  if (!findActive(trip)) return null;
-  return (
-    <a data-sec="find" href={trip.find.url} target="_blank" rel="noopener noreferrer"
-      className="tc-press tc-reveal"
-      style={{ display: "block", textDecoration: "none", color: "#fff", background: `linear-gradient(135deg, #c3335a 0%, ${C.rasp} 55%, #8c1d3a 100%)`, borderRadius: 20, padding: "16px 16px 14px", marginBottom: 14, boxShadow: "0 8px 22px rgba(177,40,75,0.35)", scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
-      <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
-        <span className="tc-live" style={{ width: 50, height: 50, borderRadius: "50%", background: "#fff", color: C.rasp, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <LocateFixed size={26} />
-        </span>
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", background: "rgba(255,255,255,0.2)", borderRadius: 20, padding: "3px 9px 3px 7px" }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: C.yellow }} /> {t("fndLive")}
-          </span>
-          <span style={{ display: "block", fontFamily: FONT_ACCENT, fontSize: 19, fontWeight: 700, lineHeight: 1.2, letterSpacing: -0.4, marginTop: 6 }}>{t("fndTitle")}</span>
-        </span>
-      </div>
-      <span style={{ display: "block", fontSize: 15, fontWeight: 600, lineHeight: 1.45, marginTop: 10, color: "rgba(255,255,255,0.95)" }}>{t("fndText")}</span>
-      <span style={{ marginTop: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: "#fff", color: C.rasp, borderRadius: 14, padding: "13px", fontSize: 16, fontWeight: 800 }}>
-        <Navigation size={18} /> {t("fndBtn")}
-      </span>
-    </a>
-  );
-}
-
-// Блок для організатора в «Керуванні поїздкою». Лише українською, як і
-// решта режиму організатора.
-function FindOrganizerAdmin({ trip, pin, onSetFind }) {
-  const f = trip.find || {};
-  const on = findOn(trip);
-  const [url, setUrl] = useState(on ? f.url : "");
-  const [busy, setBusy] = useState("");   // "" | "on" | "off" | "send"
-  const [msg, setMsg] = useState(null);   // { tone: ok|bad|muted, text }
-  const chk = findUrlCheck(url);
-  const over = tripIsOver(trip);
-  const since = on && f.at ? (() => { try { return new Date(f.at).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }); } catch { return ""; } })() : "";
-  // Сповіщення учасникам цієї поїздки (api/push.js, режим findOrganizer).
-  const send = async () => {
-    try {
-      const r = await fetch("/api/push", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin, findOrganizer: { tripId: trip.id } }),
-      });
-      const j = await r.json().catch(() => null);
-      if (!r.ok || !j) return { tone: "bad", text: `Сповіщення не надіслано: сервер відповів ${r.status}${j && j.error ? ` — ${String(j.error).slice(0, 120)}` : ""}. Плашка в поїздці однаково працює.` };
-      if (j.note === "off") return { tone: "bad", text: "Сповіщення не надіслано: сервер ще бачить відстеження вимкненим. Спробуйте «Надіслати ще раз» за хвилину." };
-      const total = Number(j.total) || 0;
-      const sent = Number(j.sent) || 0;
-      if (total === 0) return { tone: "muted", text: "На цю поїздку ще ніхто не записаний — сповіщати нікого. Плашку побачить кожен, хто відкриє поїздку." };
-      return {
-        tone: sent > 0 ? "ok" : "muted",
-        text: `Сповіщення отримали ${sent} з ${total} учасників.${sent < total ? " У решти сповіщення вимкнені або запис зроблено з іншого телефона — вони побачать плашку, щойно відкриють поїздку." : ""}`,
-      };
-    } catch {
-      return { tone: "bad", text: "Сповіщення не надіслано: немає зв'язку з сервером. Плашка в поїздці однаково працює." };
-    }
-  };
-  const turnOn = async () => {
-    if (!chk.ok || busy) return;
-    setBusy("on"); setMsg(null);
-    const ok = await onSetFind({ on: true, url: chk.url, at: new Date().toISOString() });
-    if (ok === false) { setBusy(""); setMsg({ tone: "bad", text: "Не вдалося зберегти. Спробуйте ще раз." }); return; }
-    setUrl(chk.url);
-    setMsg(await send());
-    setBusy("");
-  };
-  const resend = async () => { if (busy) return; setBusy("send"); setMsg(null); setMsg(await send()); setBusy(""); };
-  const turnOff = async () => {
-    if (busy) return;
-    setBusy("off"); setMsg(null);
-    // Посилання стираємо: воно показує, де ви, — не лишаємо його в базі.
-    const ok = await onSetFind({ on: false, url: "", at: new Date().toISOString() });
-    setBusy("");
-    if (ok === false) { setMsg({ tone: "bad", text: "Не вдалося зберегти. Спробуйте ще раз." }); return; }
-    setUrl("");
-    setMsg({ tone: "muted", text: "Вимкнено: учасники більше не бачать плашки. Якщо в Google Maps обрано довший час — зупиніть передавання геоданих і там." });
-  };
-  const paste = async () => {
-    try { const v = await navigator.clipboard.readText(); if (v) { setUrl(v.trim()); setMsg(null); } }
-    catch { setMsg({ tone: "muted", text: "Телефон не дав вставити автоматично — утримайте палець у полі й виберіть «Вставити»." }); }
-  };
-  const tone = { ok: C.green, bad: C.rasp, muted: C.inkSoft };
-  const btn = { display: "flex", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 12, padding: "12px", fontSize: 14.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" };
-  return (
-    <div data-find="admin" style={{ background: "#fff", borderRadius: 14, padding: "13px 14px", marginTop: 12, border: `1.5px solid ${on ? C.rasp : C.line}` }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15.5, fontWeight: 800, color: C.ink }}>
-        <LocateFixed size={18} color={C.rasp} /> Знайти організатора
-        {on && <span data-find="on" style={{ marginLeft: "auto", flexShrink: 0, whiteSpace: "nowrap", fontSize: 11.5, fontWeight: 800, color: "#fff", background: C.rasp, padding: "4px 9px", borderRadius: 20, letterSpacing: 0.5 }}>УВІМКНЕНО</span>}
-      </div>
-      {!on ? (
-        <>
-          <p style={{ fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5, margin: "6px 0 10px" }}>
-            Учасники цієї поїздки зможуть відкрити ваше місце на карті й дійти до вас. Застосунок сам нічого не
-            відстежує: місцем ділиться Google Maps — лише стільки годин, скільки ви там оберете (посиланням — не більше доби).
-          </p>
-          <ol style={{ margin: "0 0 10px", paddingLeft: 20, fontSize: 13.5, color: C.ink, lineHeight: 1.55 }}>
-            <li>Google Maps → ваше фото вгорі → «Передавання геоданих» (Location sharing) → «Новий доступ».</li>
-            <li>Оберіть час — до кінця поїздки — і «Копіювати в буфер обміну».</li>
-            <li>Вставте посилання сюди й натисніть «Увімкнути».</li>
-          </ol>
-          <div style={{ display: "flex", gap: 8 }}>
-            <input data-find="url" value={url} onChange={(e) => { setUrl(e.target.value); setMsg(null); }} placeholder="https://maps.app.goo.gl/…"
-              autoCapitalize="off" autoCorrect="off" spellCheck={false} inputMode="url"
-              style={{ flex: 1, minWidth: 0, boxSizing: "border-box", border: `1px solid ${C.line}`, borderRadius: 10, padding: "11px 12px", fontSize: 15, fontFamily: "inherit", background: "#fff", color: C.ink }} />
-            <button type="button" onClick={paste} style={{ ...btn, flexShrink: 0, background: C.greenSoft, color: C.greenDark, border: "none", padding: "0 12px", fontSize: 13.5 }}>
-              <ClipboardPaste size={15} /> Вставити
-            </button>
-          </div>
-          {url.trim() !== "" && !chk.ok && chk.why && <p style={{ fontSize: 13, color: C.rasp, margin: "7px 0 0", lineHeight: 1.45 }}>{chk.why}</p>}
-          {chk.ok && !chk.google && <p style={{ fontSize: 13, color: C.yellowInk, margin: "7px 0 0", lineHeight: 1.45 }}>Це посилання не з Google Maps. Перевірте, що воно відкриває карту з вашим місцем.</p>}
-          <button data-find="enable" type="button" onClick={turnOn} disabled={!chk.ok || Boolean(busy)}
-            style={{ ...btn, width: "100%", marginTop: 10, border: "none", background: chk.ok ? C.rasp : "#e9c3cd", color: "#fff", cursor: chk.ok && !busy ? "pointer" : "default" }}>
-            {busy === "on" ? <Spinner size={16} /> : <LocateFixed size={16} />} Увімкнути й сповістити
-          </button>
-          {over && <p style={{ fontSize: 13, color: C.muted, margin: "7px 0 0", lineHeight: 1.45 }}>Поїздка вже завершилась — плашки учасники не побачать.</p>}
-        </>
-      ) : (
-        <>
-          <p style={{ fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5, margin: "6px 0 10px" }}>
-            {since ? <b style={{ color: C.ink }}>Увімкнено о {since}. </b> : null}
-            {over
-              ? "Поїздка завершилась — учасники плашки вже не бачать. Вимкніть, щоб посилання не лишалось у базі."
-              : "Учасники бачать угорі поїздки плашку «Знайти організатора». Вона зникне сама о 20:00 у день поїздки або щойно ви вимкнете."}
-          </p>
-          <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13.5, fontWeight: 700, color: C.greenDark, textDecoration: "none", marginBottom: 10, overflowWrap: "anywhere" }}>
-            <ExternalLink size={15} style={{ flexShrink: 0 }} /> Перевірити посилання
-          </a>
-          <div style={{ display: "grid", gap: 8 }}>
-            {!over && (
-              <button data-find="resend" type="button" onClick={resend} disabled={Boolean(busy)} style={{ ...btn, background: "#fff", color: C.greenDark, border: `1.5px solid ${C.green}` }}>
-                {busy === "send" ? <Spinner size={15} color={C.greenDark} /> : <BellRing size={15} />} Сповістити учасників ще раз
-              </button>
-            )}
-            <button data-find="disable" type="button" onClick={turnOff} disabled={Boolean(busy)} style={{ ...btn, background: C.rasp, color: "#fff", border: "none" }}>
-              {busy === "off" ? <Spinner size={15} /> : <Power size={15} />} Вимкнути
-            </button>
-          </div>
-        </>
-      )}
-      {msg && <p data-find="msg" style={{ fontSize: 13.5, color: tone[msg.tone] || C.inkSoft, fontWeight: 600, margin: "9px 0 0", lineHeight: 1.45 }}>{msg.text}</p>}
-    </div>
-  );
-}
-
 // ── Розділ сторінки поїздки ──────────────────────────────────────────
 // v165: назва вікна — акцентним шрифтом (Unbounded), більша, з більшою
 // кольоровою плиткою значка: при гортанні її видно здалеку, і жодне вікно
@@ -8457,7 +8273,7 @@ function TripSection({ icon, title, children, accent = C.green, note, sec }) {
     <div data-sec={sec} style={{ background: C.card, borderRadius: 20, padding: "18px 16px", marginBottom: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: note ? 12 : 16 }}>
         <div style={{ width: 40, height: 40, borderRadius: 13, background: accent + "1f", color: accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{icon}</div>
-        <h3 data-sec-title="1" style={{ margin: 0, minWidth: 0, fontFamily: FONT_ACCENT, fontSize: 18.5, fontWeight: 600, lineHeight: 1.25, letterSpacing: -0.3, color: C.ink }}>{title}</h3>
+        <h3 data-sec-title="1" style={{ margin: 0, minWidth: 0, fontFamily: FONT_ACCENT, fontSize: 18.5, fontWeight: 800, lineHeight: 1.25, letterSpacing: -0.2, color: C.ink }}>{title}</h3>
       </div>
       {note && <Note style={{ marginBottom: 16 }}>{note}</Note>}
       {children}
@@ -8465,7 +8281,7 @@ function TripSection({ icon, title, children, accent = C.green, note, sec }) {
   );
 }
 
-function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive, onRepublish, onSetStatus, onSetPostponedDate, onReorderJourneys, counts, onBooked, adminPin, focusSec, onSetFind }) {
+function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive, onRepublish, onSetStatus, onSetPostponedDate, onReorderJourneys, counts, onBooked, adminPin, focusSec }) {
   // Стан поїздів від Deutsche Bahn — напередодні й у день поїздки (v136).
   const trains = useTrainStatus(trip);
   // Перехід зі сповіщення: прокрутити до потрібного розділу. Кілька спроб
@@ -8500,18 +8316,6 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
       timers.forEach(clearTimeout);
       evs.forEach((ev) => window.removeEventListener(ev, halt, { passive: true }));
     };
-  }, [focusSec && focusSec.n]);
-  // v165: сповіщення «Знайти організатора» — одразу відкриваємо карту з
-  // маячком (як і просили: натиснув сповіщення — бачиш карту). Якщо
-  // організатор уже вимкнув чи поїздка скінчилась — кажемо про це замість
-  // мертвого посилання.
-  const [findGone, setFindGone] = useState(false);
-  useEffect(() => {
-    if (!focusSec || focusSec.trip !== trip.id || focusSec.sec !== "find") return undefined;
-    if (!findActive(trip)) { setFindGone(true); return undefined; }
-    const url = trip.find.url;
-    const tm = setTimeout(() => { try { window.location.assign(url); } catch { /* лишається плашка з кнопкою */ } }, 700);
-    return () => clearTimeout(tm);
   }, [focusSec && focusSec.n]);
   // Одразу показуємо першу точку з координатами, щоб у розділі «Маршрут»
   // карта була видна без зайвого натискання (цю роль раніше виконувала
@@ -8584,7 +8388,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
         </div>
         <div style={{ marginTop: 22 }}>
           <span style={{ background: "rgba(255,255,255,0.22)", padding: "5px 12px", borderRadius: 20, fontSize: 13.5, fontWeight: 600 }}>{dateWithWeekday(trip)}</span>
-          <h1 style={{ margin: "14px 0 6px", fontFamily: FONT_ACCENT, fontSize: 28, fontWeight: 700, letterSpacing: -0.6, lineHeight: 1.12, overflowWrap: "break-word" }}>{tc(trip.title)}</h1>
+          <h1 style={{ margin: "14px 0 6px", fontFamily: FONT_ACCENT, fontSize: 29, fontWeight: 900, letterSpacing: -0.4, lineHeight: 1.12, overflowWrap: "break-word" }}>{tc(trip.title)}</h1>
           <p style={{ margin: 0, fontSize: 16, fontWeight: 600, opacity: 0.95 }}>{tc(trip.subtitle)}</p>
         </div>
       </div>
@@ -8610,13 +8414,6 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
             </div>
           </div>
         )}
-        {/* v165: «Знайти організатора» — першим, поки відстеження ввімкнене. */}
-        {findGone && !findActive(trip) && (
-          <div data-find="gone" style={{ marginBottom: 14 }}>
-            <Note tone="yellow">{t("fndGone")}</Note>
-          </div>
-        )}
-        <FindOrganizerCard trip={trip} />
         <PlacePhoto trip={trip} />
         {(() => {
           const sv = trip.statsVisible || {};
@@ -8635,7 +8432,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
               {items.map((s) => (
                 <div key={s.key} style={{ background: C.card, borderRadius: 14, padding: "13px 10px", textAlign: "center", boxShadow: "0 2px 10px rgba(60,79,44,0.05)" }}>
                   <div style={{ color: C.green, display: "flex", justifyContent: "center", marginBottom: 5 }}>{s.icon}</div>
-                  <div style={{ fontFamily: FONT_ACCENT, fontSize: 16, fontWeight: 600, letterSpacing: -0.3, color: C.ink }}>{s.value}</div>
+                  <div style={{ fontFamily: FONT_ACCENT, fontSize: 16, fontWeight: 800, letterSpacing: -0.2, color: C.ink }}>{s.value}</div>
                   <div style={{ fontSize: 12.5, color: C.muted, marginTop: 1 }}>{s.label}</div>
                 </div>
               ))}
@@ -8785,7 +8582,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
                     <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, padding: "11px 12px 11px 14px", background: C.yellowSoft, border: `1.5px solid ${C.yellow}`, borderRadius: 14 }}>
                       <Clock size={22} style={{ color: C.yellowInk, flexShrink: 0 }} />
                       <span style={{ flex: 1, minWidth: 0, fontSize: 19.5, fontWeight: 700, color: C.yellowInk, lineHeight: 1.25 }}>{t("meetTimeLabel")}</span>
-                      <span style={{ flexShrink: 0, fontFamily: FONT_ACCENT, fontSize: 21, fontWeight: 600, color: C.yellowInk, background: C.yellow, borderRadius: 10, padding: "6px 12px", letterSpacing: -0.3, fontVariantNumeric: "tabular-nums" }}>{String(trip.meetTime).trim()}</span>
+                      <span style={{ flexShrink: 0, fontFamily: FONT_ACCENT, fontSize: 21, fontWeight: 800, color: C.yellowInk, background: C.yellow, borderRadius: 10, padding: "6px 12px", letterSpacing: -0.2, fontVariantNumeric: "tabular-nums" }}>{String(trip.meetTime).trim()}</span>
                     </div>
                   )}
                   {trip.coords && <div style={{ marginBottom: 12 }}><MeetingMap lat={trip.coords.lat} lng={trip.coords.lng} accent="meeting" /></div>}
@@ -9020,8 +8817,6 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
           <div data-sec="manage" style={{ background: C.card, borderRadius: 18, padding: 16, marginTop: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 14.5, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: 0.6 }}>{t("manageTrip")}</h3>
             <OrganizerBookings trip={trip} pin={adminPin} onChanged={onBooked} />
-            {/* v165: посилання на своє місце з Google Maps — на цю поїздку. */}
-            {onSetFind && <FindOrganizerAdmin trip={trip} pin={adminPin} onSetFind={onSetFind} />}
             {/* Готовий текст оголошення з полів поїздки (v144). */}
             <TelegramAnnounce trip={trip} pin={adminPin} taken={takenOf(trip, counts)} />
             <PushDiagnostics pin={adminPin} trip={trip} />
@@ -10372,8 +10167,10 @@ function TripForm({ initial, onSave, onCancel, others, pin }) {
     { k: "forest", n: "Ліс" }, { k: "valley", n: "Долина" },
     { k: "river", n: "Ріка" }, { k: "museum", n: "Музей" },
     { k: "waterfall", n: "Водоспад" }, { k: "bike", n: "Вело" },
-    // v150: не лише природа.
-    { k: "quest", n: "Квест-кімната" }, { k: "boardgames", n: "Настільні ігри" },
+    // v150: не лише природа. v167: «Квест-кімнату» прибрано з вибору (так
+    // попросив організатор); поїздки, де вона вже стоїть, і далі показують
+    // свій значок — його опис у placeIcon лишився.
+    { k: "boardgames", n: "Настільні ігри" },
     { k: "market", n: "Ярмарок" },
   ];
 
@@ -11432,8 +11229,8 @@ export default function App() {
     return () => { cancelled = true; };
   }, [adminPin, gateOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   // v165: тихе оновлення поїздок, коли застосунок знову на екрані (людина
-  // повернулась до нього за 1,5+ хв). Так у день поїздки плашка «Знайти
-  // організатора» з'являється й у тих, у кого застосунок відкритий з ранку.
+  // повернулась до нього за 1,5+ хв). Так зміни організатора (час збору,
+  // розклад, стан) доходять і до тих, у кого застосунок відкритий давно.
   // Список міняється, лише якщо в поїздках справді щось змінилось — інакше
   // нічого не перемальовується і нічого відкритого не згортається.
   const lastLoadRef = useRef(Date.now());
@@ -11488,14 +11285,14 @@ export default function App() {
   // v165: вхід організатора — утримати логотип угорі ~2 с (useLongPress).
   // В режимі організатора утримання нічого не робить.
   const logoPress = useLongPress(() => { if (!isAdmin) { afterPin.current = null; openPin(""); } });
-  // v166: чи завантажились шрифти (Montserrat і Unbounded). Якщо файлів
+  // v166: чи завантажився шрифт (з v167 — Nunito Sans). Якщо файлів
   // *.woff2 немає на сервері, застосунок тихо показує системний шрифт —
   // організатор бачить про це попередження на головному екрані.
   const [fontsBad, setFontsBad] = useState(false);
   useEffect(() => {
     if (!isAdmin || typeof document === "undefined" || !document.fonts || !document.fonts.load) return undefined;
     let stop = false;
-    Promise.all([document.fonts.load("500 16px Montserrat", "Aа"), document.fonts.load("700 16px Unbounded", "Aа")])
+    Promise.all([document.fonts.load("500 16px 'Nunito Sans'", "Aа"), document.fonts.load("800 16px 'Nunito Sans'", "Aа")])
       .then(([a, b]) => { if (!stop) setFontsBad(!(a && a.length) || !(b && b.length)); })
       .catch(() => { if (!stop) setFontsBad(true); });
     return () => { stop = true; };
@@ -11596,16 +11393,6 @@ export default function App() {
       window.scrollTo(0, 0);
       return;
     }
-    // v165: «Знайти організатора» — спершу свіжі поїздки: застосунок міг
-    // бути відкритий з ранку, ще до того, як організатор увімкнув
-    // відстеження, і без цього сповіщення вело б до «вже не ділиться».
-    if (g.to === "find" && g.trip && sbConfigured() && !g.fresh) {
-      sbTripsFor(adminPin)
-        .then((r) => { setTrips((prev) => sameJson(prev, r.trips) ? prev : r.trips); })
-        .catch(() => {})
-        .finally(() => setGo({ ...g, fresh: true }));
-      return;
-    }
     setTab("trips");
     if (g.trip && trips.some((x) => x.id === g.trip)) {
       setSelected(g.trip);
@@ -11700,15 +11487,6 @@ export default function App() {
     setTrips((prev) => prev.map((t) => (t.id === id ? t1 : t)));
     return persistTrip(t1);
   };
-  // v165: «Знайти організатора» — увімкнути/вимкнути на поїздку. Показуємо
-  // одразу, зберігаємо в базі; true/false — чи збереглося.
-  const setFind = (id, find) => {
-    const t0 = trips.find((t) => t.id === id);
-    if (!t0) return Promise.resolve(false);
-    const t1 = { ...t0, find };
-    setTrips((prev) => prev.map((t) => (t.id === id ? t1 : t)));
-    return persistTrip(t1);
-  };
   // Разове наповнення порожньої бази демо-поїздками (кнопка для організатора).
   const seedDemo = async () => {
     setTrips(TRIPS);
@@ -11793,7 +11571,6 @@ export default function App() {
             onSetStatus={(s) => setStatus(trip.id, s)}
             onSetPostponedDate={(d) => setPostponedDate(trip.id, d)}
             onReorderJourneys={(js) => setJourneys(trip.id, js)}
-            onSetFind={(f) => setFind(trip.id, f)}
             counts={counts}
             onBooked={refreshCounts}
             adminPin={adminPin}
@@ -11804,7 +11581,7 @@ export default function App() {
             <div style={{ padding: "calc(26px + env(safe-area-inset-top)) 4px 20px", display: "flex", alignItems: "center", gap: 12 }}>
               <img data-logo-press="home" src={LOGO} alt={t("appName")} draggable={false} {...logoPress} style={{ ...LOGO_PRESS_STYLE, width: 60, height: 60, borderRadius: 14, display: "block", objectFit: "cover", border: "1.5px solid rgba(253,228,70,0.45)", boxShadow: "0 3px 10px rgba(0,0,0,0.18)" }} />
               <div style={{ flex: 1 }}>
-                <h1 data-hat={xmas ? "1" : undefined} style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 22, fontWeight: 700, letterSpacing: -0.5, color: "#fff", position: "relative" }}>{xmas ? <XmasName name={t("appName")} /> : t("appName")}</h1>
+                <h1 data-hat={xmas ? "1" : undefined} style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 23, fontWeight: 900, letterSpacing: -0.3, color: "#fff", position: "relative" }}>{xmas ? <XmasName name={t("appName")} /> : t("appName")}</h1>
                 <p style={{ margin: 0, fontSize: 14.5, color: "rgba(255,255,255,0.75)" }}>{t("appSubtitle")}</p>
               </div>
               {isAdmin && (
@@ -11860,7 +11637,7 @@ export default function App() {
             {/* v166: шрифти не завантажились — файлів шрифтів немає на сервері. */}
             {tab === "trips" && isAdmin && fontsBad && (
               <div data-fonts="bad" style={{ background: C.raspSoft, border: `1.5px solid ${C.rasp}`, borderRadius: 14, padding: "12px 13px", marginBottom: 14, fontSize: 14, color: C.rasp, lineHeight: 1.5 }}>
-                <b>Шрифти не завантажились</b> — застосунок показує системний шрифт. На GitHub у папці <b>src</b> мають лежати файли montserrat-…woff2 і unbounded-…woff2 (п'ять файлів) поруч із fonts.css.
+                <b>Шрифт не завантажився</b> — застосунок показує системний шрифт. На GitHub у папці <b>src</b> мають лежати три файли nunito-sans-…woff2 поруч із fonts.css.
               </div>
             )}
             {/* Admin: add button */}
@@ -11885,7 +11662,7 @@ export default function App() {
             <PushToggle where="top" />
             <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 4px 14px" }}>
               <Calendar size={16} color={C.yellow} />
-              <h2 style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 14, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.6, color: C.yellow }}>{t("upcomingTrips")}</h2>
+              <h2 style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 14, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.6, color: C.yellow }}>{t("upcomingTrips")}</h2>
             </div>
             {loadingTrips && <p style={{ fontSize: 14.5, color: "rgba(255,255,255,0.6)", margin: "0 4px 14px" }}>{t("loading")}</p>}
             {!loadingTrips && loadError && (
@@ -11907,7 +11684,7 @@ export default function App() {
             {later.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "24px 4px 14px" }}>
                 <Calendar size={16} color={C.yellow} />
-                <h2 style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 14, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.6, color: C.yellow }}>{t("futureTrips")}</h2>
+                <h2 style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 14, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.6, color: C.yellow }}>{t("futureTrips")}</h2>
               </div>
             )}
             {later.map((t, i) => (
@@ -11924,7 +11701,7 @@ export default function App() {
             {past.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "24px 4px 14px" }}>
                 <Clock size={16} color="rgba(255,255,255,0.55)" />
-                <h2 style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 14, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.6, color: "rgba(255,255,255,0.6)" }}>{t("pastTrips")}</h2>
+                <h2 style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 14, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.6, color: "rgba(255,255,255,0.6)" }}>{t("pastTrips")}</h2>
               </div>
             )}
             {past.map((t, i) => (

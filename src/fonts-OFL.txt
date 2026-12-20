@@ -1,6 +1,5 @@
-Шрифти застосунку Tropa Club: montserrat-*.woff2 і unbounded-*.woff2 у цій папці (src).
-Montserrat: Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
-Unbounded: Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
+Шрифт застосунку Tropa Club: Nunito Sans — файли nunito-sans-*.woff2 у цій папці (src).
+Copyright 2016 The Nunito Sans Project Authors (https://github.com/Fonthausen/NunitoSans)
 
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
