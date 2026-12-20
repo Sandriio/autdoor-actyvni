@@ -1,4 +1,12 @@
-// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g5 ═══
+// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g6 ═══
+// g6 (v166) — ЗАПИС НЕ РАНІШЕ ЗА ОФІЦІЙНИЙ ПОЧАТОК: записатися на поїздку
+//      можна з понеділка о 18:00 «за два тижні» (поїздка у вівторок–неділю
+//      — понеділок попереднього тижня, у понеділок — за 14 днів). Це та
+//      сама хвилина, коли годинник надсилає «Відкрито запис» (push-cron.js,
+//      openDayOf). Раніше сервер відмовляє («Zapys shche ne pochavsia»),
+//      хоч би що надіслав телефон: кнопка в застосунку теж неактивна
+//      (App.jsx v166). Організатор, як і раніше, додає людей сам у будь-
+//      який час — його запис іде не через цей сервер.
 // g5 (v154) — ВХІД НЕ МОЖНА ПОЗИЧИТИ: один пристрій на учасника.
 //      Раніше не-учасник міг натиснути «Увійти» у своєму телефоні, переслати
 //      посилання знайомому з групи — і той, натиснувши «Start», відчиняв
@@ -114,7 +122,27 @@ import crypto from "crypto";
 import zlib from "zlib";
 
 export const config = { maxDuration: 30 };
-export const VERSION = "g5";
+export const VERSION = "g6";
+
+// g6: початок запису — понеділок о 18:00 «за два тижні» (берлінський час).
+// Те саме правило — openDayOf у push-cron.js і bookingOpenDay у App.jsx.
+export function bookingOpenDay(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return "";
+  const d = new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00Z`);
+  const dow = d.getUTCDay(); // 0 — неділя
+  const back = (dow === 1 ? 7 : (dow + 6) % 7) + 7;
+  d.setUTCDate(d.getUTCDate() - back);
+  return d.toISOString().slice(0, 10);
+}
+export function bookingNotYet(iso, now = new Date()) {
+  const day = bookingOpenDay(iso);
+  if (!day) return false;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map((x) => [x.type, x.value]));
+  const date = `${p.year}-${p.month}-${p.day}`;
+  const min = Number(p.hour) * 60 + Number(p.minute);
+  return date < day || (date === day && min < 18 * 60);
+}
 
 const TG = "https://api.telegram.org";
 const NONCE_MIN = 30;            // код входу живе 30 хвилин
@@ -1092,6 +1120,11 @@ export default async function handler(req, res) {
         const d = t && t.data;
         if (!d || d.draft === true || (fn === "book_trip" && d.archived === true)) {
           res.status(400).json({ code: "P0001", details: null, hint: null, message: "Zapys zakryto" });
+          return;
+        }
+        // g6: до понеділка 18:00 «за два тижні» запис ще не почався.
+        if (fn === "book_trip" && bookingNotYet(d.date)) {
+          res.status(400).json({ code: "P0001", details: null, hint: null, message: "Zapys shche ne pochavsia" });
           return;
         }
       }
