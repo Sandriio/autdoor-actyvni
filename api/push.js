@@ -1,4 +1,11 @@
-// ═══ Tropa Club · api/push.js · ВЕРСІЯ p6 ═══
+// ═══ Tropa Club · api/push.js · ВЕРСІЯ p7 ═══
+// p7 (v165) — «Знайти організатора»: режим findOrganizer (за PIN). Коли
+//      організатор вмикає на поїздку посилання на своє місце з Google Maps,
+//      сповіщення йде ЛИШЕ учасникам цієї поїздки — на телефони, з яких
+//      вони записувались (прив'язка запису до підписки, booking_link_push,
+//      як і в сповіщенні про рішення щодо заявки). Натискання відкриває
+//      поїздку, а застосунок одразу — карту з маячком організатора. Нових
+//      функцій у базі не треба: trip_bookings і booking_push_endpoint уже є.
 // p6 (v153) — перевірка «із заблокованим екраном»: testDevice.delay (до 40 с)
 //      — сервер чекає й лише тоді надсилає тестове на цей телефон. Людина
 //      встигає заблокувати телефон, і тестове приходить так само, як
@@ -106,6 +113,13 @@ const BOOKING_MSG = {
   en: (who, title, n) => ({ title: "New sign-up — approval needed", body: `${who} signed up for “${title}”. Waiting for approval: ${n}.` }),
   ru: (who, title, n) => ({ title: "Новая запись — нужно подтверждение", body: `${who} записался на «${title}». Ждут подтверждения: ${n}.` }),
 };
+// «Знайти організатора» (p7). n — назва поїздки мовою отримувача.
+const FIND_MSG = {
+  uk: (n) => ({ title: "Організатор на карті", body: `${n ? `${n}: з` : "З"}агубились або потрібен організатор? Натисніть — відкриється карта з його місцем.` }),
+  en: (n) => ({ title: "The organiser is on the map", body: `${n ? `${n}: l` : "L"}ost or need the organiser? Tap to open a map with their location.` }),
+  ru: (n) => ({ title: "Организатор на карте", body: `${n ? `${n}: з` : "З"}аблудились или нужен организатор? Нажмите — откроется карта с его местом.` }),
+};
+
 // Учасникові: рішення організатора. w — дата, n — назва поїздки.
 const DECISION_MSG = {
   confirmed: {
@@ -283,7 +297,7 @@ export default async function handler(req, res) {
     //   pin    — для застосунку в руках організатора; перевіряється в базі.
     // Раніше застосунок надсилав secret, і той лежав у відкритому коді:
     // будь-хто міг розіслати сповіщення на всі телефони.
-    const { secret, pin, title, body, url, tag, msgs, notifyBooking, notifyDecision, onlyAdmin, testDevice } = req.body || {};
+    const { secret, pin, title, body, url, tag, msgs, notifyBooking, notifyDecision, onlyAdmin, testDevice, findOrganizer } = req.body || {};
 
     // Окремий режим: сповістити ЛИШЕ організатора про новий запис.
     // Авторизації тут немає — її замінює ключ самого запису. Він
@@ -373,6 +387,44 @@ export default async function handler(req, res) {
       // Не дійшло — звільняємо ключ, щоб наступна спроба могла надіслати.
       if (!r.ok) await sb("push_log_release", { p_key: key, p_pin: pin }).catch(() => {});
       res.status(200).json(r.ok ? { sent: 1 } : { sent: 0, failed: 1, note: r.gone ? "notifications off" : "push failed" });
+      return;
+    }
+    // Окремий режим (p7): «Знайти організатора». Право — PIN організатора.
+    // Відстеження має бути ввімкнене в самій поїздці (поле find) — текст і
+    // адресу беремо з бази, а не з запиту. Отримувачі — учасники поїздки
+    // (крім відхилених заявок), чиї записи прив'язані до підписки телефона.
+    if (findOrganizer && findOrganizer.tripId) {
+      let okPin = false;
+      try { okPin = Boolean(pin) && (await sb("check_pin", { pin })) === true; } catch (e) { okPin = false; }
+      if (!okPin) { res.status(403).json({ error: "not allowed" }); return; }
+      if (!process.env.VAPID_PRIVATE_KEY) { res.status(500).json({ error: "VAPID_PRIVATE_KEY not set in Vercel" }); return; }
+      const tripId = cleanId(findOrganizer.tripId);
+      const trip = await loadTrip(tripId);
+      const f = trip && trip.find;
+      if (!f || !f.on || !/^https:\/\//i.test(String(f.url || ""))) { res.status(200).json({ sent: 0, total: 0, note: "off" }); return; }
+      let rows = [];
+      try { rows = await sb("trip_bookings", { p_trip_id: tripId, pin }); } catch (e) { rows = []; }
+      const going = (Array.isArray(rows) ? rows : []).filter((r) => r && r.id != null && !["declined", "cancelled", "canceled", "rejected"].includes(String(r.status || "")));
+      // Телефон кожного запису (якщо людина вмикала сповіщення на ньому).
+      const eps = await Promise.all(going.map((r) => sb("booking_push_endpoint", { p_id: String(r.id), pin }).catch(() => null)));
+      const wanted = new Set(eps.filter((e) => typeof e === "string" && e !== ""));
+      if (wanted.size === 0) { res.status(200).json({ sent: 0, total: going.length, devices: 0 }); return; }
+      const subs = await sb("push_list", { p_secret: process.env.PUSH_SECRET, p_only_admin: false });
+      const list = (Array.isArray(subs) ? subs : []).filter((x) => x && wanted.has(x.endpoint));
+      const go = `/?trip=${encodeURIComponent(tripId)}&to=find`;
+      let sent = 0, failed = 0;
+      const codes = {};
+      for (const sub of list) {
+        const lang = langOf(sub.lang);
+        const m = (FIND_MSG[lang] || FIND_MSG.uk)(tx(trip.title, lang));
+        const payload = JSON.stringify({ ...m, url: go, tag: `find-${tripId}` });
+        let r = { ok: false, gone: false, status: 0 };
+        try { r = await sendOne(sub, payload); } catch (e) { r = { ok: false, gone: false, status: 0 }; }
+        if (r.ok) sent++;
+        else { failed++; const c = String(Number(r.status) || 0); codes[c] = (codes[c] || 0) + 1; }
+        if (r.gone) await sb("push_unsubscribe", { p_endpoint: sub.endpoint }).catch(() => {});
+      }
+      res.status(200).json({ sent, failed, total: going.length, devices: list.length, ...(failed ? { codes } : {}) });
       return;
     }
     // Окремий режим (p5): перевірити сповіщення на ОДНОМУ телефоні. Право —
