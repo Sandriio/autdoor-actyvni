@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v165 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v166 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -34,12 +34,13 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v165";
+const APP_VERSION = "v166";
 
 // ── Шрифти (v165) ────────────────────────────────────────────────────
 // FONT — основний (Montserrat) для всього тексту. FONT_ACCENT — акцентний
 // (Unbounded): назви вікон, заголовки поїздок, великі години. Самі файли
-// шрифтів — у src/fonts, підключає їх src/fonts.css.
+// шрифтів (*.woff2) — прямо в папці src (з v166; у v165 були в src/fonts),
+// підключає їх src/fonts.css.
 const FONT = "'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const FONT_ACCENT = "'Unbounded', 'Montserrat', system-ui, sans-serif";
 
@@ -895,6 +896,7 @@ const sbDeleteBooking = (id, pin) => sbRpc("delete_booking", { p_id: id, pin });
 function bookErrorKey(e) {
   const m = String((e && e.message) || "");
   if (m.includes("Zapys zakryto")) return "bkClosed";
+  if (m.includes("Zapys shche ne pochavsia")) return "bkSoonErr";   // v166: сервер (api/tg.js g6)
   if (m.includes("Nemaye vilnykh")) return "bkNoSpots";
   if (m.includes("Vkazhit")) return "bkFillFields";
   if (m.includes("Nepravylna")) return "bkBadCount";
@@ -1331,6 +1333,11 @@ const T = {
   cancel: { uk: "Скасувати", en: "Cancel", de: "Abbrechen", ru: "Отмена" },
   enter: { uk: "Увійти", en: "Enter", de: "Eintreten", ru: "Войти" },
   // statuses
+  stSoon: { uk: "Запис незабаром", en: "Sign-up soon", de: "Anmeldung bald", ru: "Запись скоро" },
+  bkSoon: { uk: "Запис почнеться з {d} о 18:00 (у понеділок за 2 тижні до дати поїздки).", en: "Sign-up opens on {d} at 18:00 (on the Monday two weeks before the trip).", de: "Die Anmeldung beginnt am {d} um 18:00 Uhr (am Montag zwei Wochen vor dem Ausflug).", ru: "Запись начнётся с {d} в 18:00 (в понедельник за 2 недели до даты поездки)." },
+  bkSoonPush: { uk: "Щойно запис відкриється, прийде сповіщення.", en: "You'll get a notification as soon as sign-up opens.", de: "Sobald die Anmeldung öffnet, kommt eine Benachrichtigung.", ru: "Как только запись откроется, придёт уведомление." },
+  bkSoonPushOff: { uk: "Увімкніть сповіщення на головному екрані — повідомимо, щойно запис відкриється.", en: "Turn on notifications on the home screen — we'll let you know when sign-up opens.", de: "Aktivieren Sie die Benachrichtigungen auf dem Startbildschirm — wir melden uns, sobald die Anmeldung öffnet.", ru: "Включите уведомления на главном экране — сообщим, как только запись откроется." },
+  bkSoonErr: { uk: "Запис ще не почався. Спробуйте, коли він відкриється.", en: "Sign-up hasn't opened yet. Please try again once it opens.", de: "Die Anmeldung hat noch nicht begonnen. Bitte versuchen Sie es, sobald sie öffnet.", ru: "Запись ещё не началась. Попробуйте, когда она откроется." },
   stRecruiting: { uk: "Набір у групу", en: "Recruiting", de: "Anmeldung offen", ru: "Набор в группу" },
   stClosed: { uk: "Набір закрито", en: "Registration closed", de: "Anmeldung geschlossen", ru: "Набор закрыт" },
   stOngoing: { uk: "Триває", en: "Ongoing", de: "Läuft", ru: "Идёт" },
@@ -1685,6 +1692,8 @@ const C = {
 // «Скасовано» are set by hand (v141).
 const STATUS = {
   upcoming:  { tkey: "stUpcoming",  group: "upcoming", badge: false },
+  // v166: до офіційного початку запису (понеділок о 18:00 за два тижні).
+  soon:      { tkey: "stSoon",      group: "upcoming", badge: true,  bg: "rgba(0,0,0,0.28)", fg: "#ffffff" },
   recruiting:{ tkey: "stRecruiting",group: "upcoming", badge: true,  bg: "rgba(0,0,0,0.28)", fg: "#ffffff" },
   closed:    { tkey: "stClosed",    group: "upcoming", badge: true,  bg: "rgba(0,0,0,0.28)", fg: "#ffffff" },
   ongoing:   { tkey: "stOngoing",   group: "upcoming", badge: true,  bg: "rgba(0,0,0,0.28)", fg: "#ffffff" },
@@ -1704,7 +1713,7 @@ const SHOW_SPOTS_IN = ["upcoming", "recruiting"];
 const isDraft = (trip) => Boolean(trip) && trip.draft === true;
 // В архіві (v146): прибрана організатором зі списків поїздка.
 const isArchived = (trip) => Boolean(trip) && trip.archived === true;
-const STATUS_ORDER = ["upcoming", "recruiting", "closed", "ongoing", "postponed", "done", "cancelled"];
+const STATUS_ORDER = ["upcoming", "soon", "recruiting", "closed", "ongoing", "postponed", "done", "cancelled"];
 
 // Стан поїздки за годинником.
 //
@@ -1816,6 +1825,37 @@ function XmasName({ name }) {
 }
 const TRIP_ONGOING_FROM = 8 * 60;   // «Триває» — у день поїздки з 08:00
 const TRIP_DONE_FROM = 20 * 60;     // «Завершено» — з 20:00 (v156; до того — з 21:00)
+// ── Початок запису (v166) ────────────────────────────────────────────
+// Записатися на поїздку можна з понеділка о 18:00 «за два тижні» — у ту
+// саму хвилину, коли годинник надсилає «Відкрито запис» (api/push-cron.js,
+// openDayOf, c15). Поїздка у вівторок–неділю — понеділок попереднього
+// тижня (за 8–13 днів), поїздка в понеділок — за 14 днів. До того на
+// картці «Запис незабаром», кнопка «Записатися» неактивна, списку
+// учасників немає; з цієї хвилини все з'являється само. Те саме правило
+// перевіряє й сервер (api/tg.js g6). Міняти всі три місця разом.
+const BOOKING_OPEN_MIN = 18 * 60;
+function bookingOpenDay(trip) {
+  const m = String((trip && trip.date) || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return "";
+  const d = new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00Z`);
+  const dow = d.getUTCDay(); // 0 — неділя
+  const back = (dow === 1 ? 7 : (dow + 6) % 7) + 7;
+  d.setUTCDate(d.getUTCDate() - back);
+  return d.toISOString().slice(0, 10);
+}
+// Запис ще не почався (берлінський час, як і решта годинника застосунку).
+function bookingNotYet(trip) {
+  const day = bookingOpenDay(trip);
+  if (!day) return false;
+  const now = berlinNow();
+  return now.date < day || (now.date === day && now.min < BOOKING_OPEN_MIN);
+}
+// День початку запису для напису: «15.12.26».
+function bookingOpenLabel(trip) {
+  const m = bookingOpenDay(trip).match(/^\d{2}(\d{2})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : "";
+}
+
 function autoStatus(trip) {
   const manual = trip && trip.status;
   if (manual === "cancelled" || manual === "postponed") return manual;
@@ -1832,6 +1872,8 @@ function autoStatus(trip) {
     if (now.min >= TRIP_DONE_FROM) return "done";
     return now.min >= TRIP_ONGOING_FROM ? "ongoing" : "closed";
   }
+  // v166: до понеділка 18:00 «за два тижні» — «Запис незабаром».
+  if (bookingNotYet(trip)) return "soon";
   const dm = String((trip && trip.deadline) || "").match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
   if (dm) {
     const past = now.date > dm[1] || (now.date === dm[1] && now.min >= Number(dm[2]) * 60 + Number(dm[3]));
@@ -6592,6 +6634,9 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
   const closed = bookingClosed(trip);
   const full = spots > 0 && left <= 0;
   const dl = deadlineText(trip);
+  // v166: запис ще не почався (до понеділка 18:00 за два тижні) — лише
+  // примітка з датою й неактивна кнопка, без дедлайну й списку учасників.
+  const soon = autoStatus(trip) === "soon";
   // Чи прийде рішення організатора сповіщенням: true — так, false — можна
   // ввімкнути, null — на цьому пристрої не вийде (вкладка Safari на
   // iPhone) або ще не відомо. Тоді підказки немає.
@@ -6715,9 +6760,20 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
     </div>
   );
 
+  const soonText = t("bkSoon").split("{d}");
   return (
     <>
-      {dl !== "" && !done && (
+      {soon && (
+        <div data-bk="soon" style={{ background: C.yellowSoft, border: `1.5px solid ${C.yellow}`, borderRadius: 14, padding: "12px 13px", display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 12 }}>
+          <Clock size={20} style={{ color: C.yellowInk, flexShrink: 0, marginTop: 1 }} />
+          <span style={{ fontSize: 15, fontWeight: 600, color: C.yellowInk, lineHeight: 1.5 }}>
+            {soonText[0]}<b style={{ fontWeight: 800 }}>{bookingOpenLabel(trip)}</b>{soonText.slice(1).join("")}
+            {pushOn === true && <span style={{ display: "block", fontWeight: 500, marginTop: 6 }}>{t("bkSoonPush")}</span>}
+            {pushOn === false && <span style={{ display: "block", fontWeight: 800, marginTop: 6 }}>{t("bkSoonPushOff")}</span>}
+          </span>
+        </div>
+      )}
+      {dl !== "" && !done && !soon && (
         <div style={{ background: closed ? C.raspSoft : C.yellowSoft, border: `1px solid ${closed ? C.rasp : C.yellow}`, borderRadius: 11, padding: "10px 12px", display: "flex", alignItems: "center", gap: 9, marginBottom: 11 }}>
           <Clock size={16} style={{ color: closed ? C.rasp : C.yellowInk, flexShrink: 0 }} />
           <span style={{ fontSize: 14, color: closed ? C.rasp : C.yellowInk }}>
@@ -6726,7 +6782,7 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
         </div>
       )}
 
-      {trip.needsApproval && !mine && !closed && (
+      {trip.needsApproval && !mine && !closed && !soon && (
         <div style={{ background: C.yellowSoft, borderRadius: 11, padding: "10px 12px", display: "flex", gap: 9, alignItems: "flex-start", marginBottom: 11 }}>
           <Info size={15} style={{ color: C.yellowInk, flexShrink: 0, marginTop: 1 }} />
           <span style={{ fontSize: 14, color: C.yellowInk, lineHeight: 1.5 }}>{t("bkNeedsApproval")}</span>
@@ -6809,12 +6865,17 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
           чужого запису за іменем був єдиним місцем, де сторонній міг
           дотягнутися до чужої заявки, і потреби в ньому немає. */}
 
-      {!mine && !closed && !full && !open && (
-        <button onClick={() => setOpen(true)}
+      {!mine && !closed && !full && !open && (soon ? (
+        <button data-bk="join" type="button" disabled aria-disabled="true"
+          style={{ width: "100%", border: "none", background: "#dcd6c6", color: "#8f8a7d", borderRadius: 12, padding: "13px", fontSize: 15.5, fontWeight: 700, cursor: "not-allowed", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+          <Lock size={16} /> {t("bkJoin")}
+        </button>
+      ) : (
+        <button data-bk="join" onClick={() => setOpen(true)}
           style={{ width: "100%", border: "none", background: C.green, color: "#fff", borderRadius: 12, padding: "13px", fontSize: 15.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
           {t("bkJoin")}
         </button>
-      )}
+      ))}
 
       {open && (
         <div>
@@ -6858,7 +6919,7 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
         </div>
       )}
 
-      {guests && guests.length > 0 && (
+      {guests && guests.length > 0 && !soon && (
         <div data-sec="guests" style={{ marginTop: 16, paddingTop: 14, borderTop: `1px dashed ${C.greenLine}`, scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 9 }}>
             <Users size={15} style={{ color: C.green }} />
@@ -6881,7 +6942,7 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
           <p style={{ fontSize: 12.5, color: C.muted, margin: "8px 0 0" }}>{t("bkOnlyOrganizer")}</p>
         </div>
       )}
-      {guests && guests.length === 0 && !done && !closed && !full && (
+      {guests && guests.length === 0 && !done && !closed && !full && !soon && (
         <p style={{ fontSize: 13.5, color: C.muted, margin: "12px 0 0", lineHeight: 1.5 }}>{t("bkNobody")}</p>
       )}
     </>
@@ -7049,6 +7110,12 @@ function OrganizerBookings({ trip, pin, onChanged }) {
       <p style={{ fontSize: 13, color: C.muted, margin: "0 0 11px" }}>
         {deadlineText(trip) ? (bookingClosed(trip) ? `Запис закрито ${deadlineText(trip)}` : `Запис до ${deadlineText(trip)}`) : "Дедлайн не встановлено"}
       </p>
+      {/* v166: до офіційного початку запису учасники записатися не можуть. */}
+      {bookingNotYet(trip) && (
+        <div data-bk="org-soon" style={{ background: C.yellowSoft, border: `1px solid ${C.yellow}`, borderRadius: 10, padding: "9px 11px", marginBottom: 11, fontSize: 13.5, color: C.yellowInk, lineHeight: 1.5 }}>
+          <b>Запис для учасників відкриється в понеділок, {bookingOpenLabel(trip)} о 18:00.</b> До того кнопка «Записатися» в учасників неактивна, а списку учасників не видно. Ти можеш додати людей сам — кнопкою нижче.
+        </div>
+      )}
 
       {err !== "" && (
         <div style={{ background: C.raspSoft, borderRadius: 10, padding: "10px 12px", marginBottom: 10, fontSize: 13.5, color: C.rasp, lineHeight: 1.5 }}>{err}</div>
@@ -7379,7 +7446,7 @@ function PushDiagnostics({ pin, trip }) {
   // Якщо ж саме надсилання не вдалося, ключ звільняємо — інакше журнал
   // вважав би оголошення надісланим, і повторити було б неможливо.
   const announce = async () => {
-    if (isDraft(trip)) return;
+    if (isDraft(trip) || bookingNotYet(trip)) return;
     if (!window.confirm("Надіслати всім оголошення про цю поїздку?")) return;
     setBusy(true); setState("");
     const key = `open:${trip.id}`;
@@ -7697,6 +7764,9 @@ function PushDiagnostics({ pin, trip }) {
         // «open:…» — тоді не обіцяємо «піде сьогодні», а кажемо, коли пішло
         // й скільки телефонів прийняли.
         const sentOpen = Array.isArray(journal) ? journal.find((j) => /^open:/.test(String(j.key || ""))) : null;
+        // v166: до початку запису «Відкрито запис» вручну не надсилаємо —
+        // учасники ще не можуть записатися, і сповіщення збило б їх з пантелику.
+        const notYet = bookingNotYet(trip);
         const sentLine = sentOpen ? (() => {
           const w = new Date(sentOpen.sent_at).toLocaleString("uk-UA", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
           const n = Number(sentOpen.sent) || 0;
@@ -7710,16 +7780,18 @@ function PushDiagnostics({ pin, trip }) {
                 ? "Поїздка ще в розробці. Спершу опублікуй і збережи її: сповіщення містить назву, тож надіслане зараз розкрило б чернетку."
                 : sentOpen
                 ? sentLine
+                : notYet
+                ? `Запис для учасників відкриється в понеділок ${bookingOpenLabel(trip)} о 18:00 — тоді ж автоматично прийде «набір відкрито». Раніше надіслати не можна: кнопка запису в учасників ще неактивна.`
                 : tonight
                   ? "Автоматичне «набір відкрито» піде сьогодні до опівночі — годинник перевіряє кожні 15 хвилин. Якщо вже надсилалось, повтору не буде."
                   : at
                     ? `Автоматично «набір відкрито» прийде в понеділок ${day} о 18:00 (за два тижні до поїздки). Якщо надішлеш зараз — воно вже не повториться.`
                     : "Автоматичного оголошення вже не буде: воно приходить у понеділок о 18:00 за два тижні до поїздки, а до неї понеділків не лишилось. Якщо група його не отримала, надішли вручну."}
             </p>
-            <button onClick={announce} disabled={busy || draft}
-              style={{ width: "100%", border: `1.5px solid ${draft ? C.line : C.green}`, background: draft ? C.pageSoft : busy ? C.greenSoft : C.green,
-                color: draft ? C.faint : busy ? C.greenDark : "#fff", borderRadius: 10, padding: "11px", fontSize: 14, fontWeight: 700,
-                cursor: draft || busy ? "default" : "pointer", fontFamily: "inherit" }}>
+            <button data-push="announce" onClick={announce} disabled={busy || draft || notYet}
+              style={{ width: "100%", border: `1.5px solid ${draft || notYet ? C.line : C.green}`, background: draft || notYet ? C.pageSoft : busy ? C.greenSoft : C.green,
+                color: draft || notYet ? C.faint : busy ? C.greenDark : "#fff", borderRadius: 10, padding: "11px", fontSize: 14, fontWeight: 700,
+                cursor: draft || notYet || busy ? "default" : "pointer", fontFamily: "inherit" }}>
               {busy ? "Надсилаю…" : "Оголосити поїздку"}
             </button>
           </div>
@@ -8078,6 +8150,8 @@ function TelegramAnnounce({ trip, pin, taken }) {
   if (trip.status === "cancelled") notes.push("Поїздку скасовано — перевір, чи оголошення ще потрібне.");
   if (trip.status === "postponed") notes.push("Поїздку перенесено — дата в оголошенні стара, онови її в поїздці.");
   if (bookingClosed(trip)) notes.push("Запис уже закрито: дедлайн минув.");
+  // v166: оголошення в групі часто йде раніше за відкриття запису.
+  if (bookingNotYet(trip)) notes.push(`Запис у застосунку відкриється в понеділок, ${bookingOpenLabel(trip)} о 18:00 — до того кнопка «Записатися» неактивна. Варто сказати про це в оголошенні.`);
   if (spots > 0 && (Number(taken) || 0) >= spots) notes.push("Вільних місць уже немає.");
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -8366,6 +8440,31 @@ function FindOrganizerAdmin({ trip, pin, onSetFind }) {
   );
 }
 
+// ── Розділ сторінки поїздки ──────────────────────────────────────────
+// v165: назва вікна — акцентним шрифтом (Unbounded), більша, з більшою
+// кольоровою плиткою значка: при гортанні її видно здалеку, і жодне вікно
+// не проскакує непоміченим. Примітка — помітною плашкою (Note), на всю
+// ширину, а не дрібним сірим рядком.
+// v166: окремий компонент, а не функція всередині TripDetail. Застосунок
+// раз на хвилину перемальовується (годинник станів «Триває»/«Завершено»),
+// і розділ, оголошений усередині TripDetail, щоразу створювався заново:
+// форма запису закривалась разом із уже вписаним ім'ям, розгорнутий
+// розклад згортався, список учасників щохвилини перечитувався з бази.
+// `note` — уточнення під назвою; data-sec — мітка для переходу зі
+// сповіщення; scrollMarginTop лишає місце під годинник і виріз айфона.
+function TripSection({ icon, title, children, accent = C.green, note, sec }) {
+  return (
+    <div data-sec={sec} style={{ background: C.card, borderRadius: 20, padding: "18px 16px", marginBottom: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: note ? 12 : 16 }}>
+        <div style={{ width: 40, height: 40, borderRadius: 13, background: accent + "1f", color: accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{icon}</div>
+        <h3 data-sec-title="1" style={{ margin: 0, minWidth: 0, fontFamily: FONT_ACCENT, fontSize: 18.5, fontWeight: 600, lineHeight: 1.25, letterSpacing: -0.3, color: C.ink }}>{title}</h3>
+      </div>
+      {note && <Note style={{ marginBottom: 16 }}>{note}</Note>}
+      {children}
+    </div>
+  );
+}
+
 function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive, onRepublish, onSetStatus, onSetPostponedDate, onReorderJourneys, counts, onBooked, adminPin, focusSec, onSetFind }) {
   // Стан поїздів від Deutsche Bahn — напередодні й у день поїздки (v136).
   const trains = useTrainStatus(trip);
@@ -8437,7 +8536,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
   const taken = takenOf(trip, counts);
   const left = Math.max(0, (Number(trip.spots) || 0) - taken);
   // Напис після перетягування відправлень. Живе тут, а не в самому
-  // списку: Section нижче оголошена всередині цієї функції, тож на кожне
+  // списку: Section була оголошена всередині цієї функції (до v166), тож на кожне
   // перемальовування сторінки розділ монтується заново — і стан списку
   // зникав би разом зі словом «збережено», ще до того, як його прочитали.
   const [orderNote, setOrderNote] = useState("");
@@ -8463,20 +8562,8 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
   // виглядає точно як раніше.
   // data-sec — мітка для переходу зі сповіщення; scrollMarginTop лишає
   // над розділом місце під годинник і виріз айфона.
-  // v165: назва вікна — акцентним шрифтом (Unbounded), більша, з більшою
-  // кольоровою плиткою значка: при гортанні її видно здалеку, і жодне вікно
-  // не проскакує непоміченим. Примітка — помітною плашкою (Note), на всю
-  // ширину, а не дрібним сірим рядком.
-  const Section = ({ icon, title, children, accent = C.green, note, sec }) => (
-    <div data-sec={sec} style={{ background: C.card, borderRadius: 20, padding: "18px 16px", marginBottom: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: note ? 12 : 16 }}>
-        <div style={{ width: 40, height: 40, borderRadius: 13, background: accent + "1f", color: accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{icon}</div>
-        <h3 data-sec-title="1" style={{ margin: 0, minWidth: 0, fontFamily: FONT_ACCENT, fontSize: 18.5, fontWeight: 600, lineHeight: 1.25, letterSpacing: -0.3, color: C.ink }}>{title}</h3>
-      </div>
-      {note && <Note style={{ marginBottom: 16 }}>{note}</Note>}
-      {children}
-    </div>
-  );
+  // v166: розділ — окремий компонент TripSection (оголошений перед TripDetail).
+  const Section = TripSection;
 
   return (
     <div className="tc-page-in" style={{ paddingBottom: 30 }}>
@@ -11401,6 +11488,18 @@ export default function App() {
   // v165: вхід організатора — утримати логотип угорі ~2 с (useLongPress).
   // В режимі організатора утримання нічого не робить.
   const logoPress = useLongPress(() => { if (!isAdmin) { afterPin.current = null; openPin(""); } });
+  // v166: чи завантажились шрифти (Montserrat і Unbounded). Якщо файлів
+  // *.woff2 немає на сервері, застосунок тихо показує системний шрифт —
+  // організатор бачить про це попередження на головному екрані.
+  const [fontsBad, setFontsBad] = useState(false);
+  useEffect(() => {
+    if (!isAdmin || typeof document === "undefined" || !document.fonts || !document.fonts.load) return undefined;
+    let stop = false;
+    Promise.all([document.fonts.load("500 16px Montserrat", "Aа"), document.fonts.load("700 16px Unbounded", "Aа")])
+      .then(([a, b]) => { if (!stop) setFontsBad(!(a && a.length) || !(b && b.length)); })
+      .catch(() => { if (!stop) setFontsBad(true); });
+    return () => { stop = true; };
+  }, [isAdmin]);
   const tryPin = async (value) => {
     if (String(value).trim() === "") return;
     setPinBusy(true); setPinErr("");
@@ -11758,6 +11857,12 @@ export default function App() {
 
             {tab === "useful" && <div key="tab-useful" className="tc-tab-in"><UsefulTab isAdmin={isAdmin} adminPin={adminPin} appLang={lang} /></div>}
 
+            {/* v166: шрифти не завантажились — файлів шрифтів немає на сервері. */}
+            {tab === "trips" && isAdmin && fontsBad && (
+              <div data-fonts="bad" style={{ background: C.raspSoft, border: `1.5px solid ${C.rasp}`, borderRadius: 14, padding: "12px 13px", marginBottom: 14, fontSize: 14, color: C.rasp, lineHeight: 1.5 }}>
+                <b>Шрифти не завантажились</b> — застосунок показує системний шрифт. На GitHub у папці <b>src</b> мають лежати файли montserrat-…woff2 і unbounded-…woff2 (п'ять файлів) поруч із fonts.css.
+              </div>
+            )}
             {/* Admin: add button */}
             {tab === "trips" && isAdmin && (
               <button onClick={() => setEditing("new")} style={{ width: "100%", background: C.yellow, color: C.greenDark, border: "none", padding: "14px", borderRadius: 14, fontSize: 16, fontWeight: 800, cursor: "pointer", marginBottom: 18, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: "0 3px 12px rgba(0,0,0,0.15)" }}>
