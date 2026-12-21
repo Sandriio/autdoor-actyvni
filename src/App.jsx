@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v168 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v169 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v168";
+const APP_VERSION = "v169";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -500,7 +500,8 @@ function pushFailText(r) {
 const GO_CACHE = "tropa-go";     // ті самі назви, що в public/sw.js
 const GO_KEY = "/__tropa-go";
 // v168: feedback — «Як вам поїздка?» (сповіщення наступного дня після поїздки).
-const GO_PLACES = ["top", "booking", "meeting", "contact", "manage", "home", "photos", "guests", "travel", "album", "feedback"];
+// v169: posts — «Готові пости» організатора (нагадування про пости).
+const GO_PLACES = ["top", "booking", "meeting", "contact", "manage", "home", "photos", "guests", "travel", "album", "feedback", "posts"];
 const goLink = (tripId, to) =>
   `/?trip=${encodeURIComponent(String(tripId))}${to ? `&to=${to}` : ""}`;
 function parseGo(href) {
@@ -8605,6 +8606,419 @@ function TopicField({ which, cfg, pin, onCfg, label, hint }) {
   );
 }
 
+// ═══ «Готові пости» (v169) ═══════════════════════════════════════════
+// Пости в групу готує Claude (картинка в Canva + текст у вашому стилі) і
+// кладе в теку «Готові пости» на Диску. Тут організатор бачить їх так, як
+// побачить група, обирає картинку, затверджує, просить переробити чи сам
+// править текст. Затверджене бот публікує в свій час (api/auto.js, a2).
+//
+// Розмітка тексту — та сама, що на сервері (mdToHtml у api/auto.js):
+//   **жирний**  __підкреслений__  *курсив*  ~~закреслений~~
+//   [текст](https://посилання)   рядок з «> » — цитата. Міняти разом.
+const MD_RULES = [
+  { re: /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]{1,800})\)/, tag: "a" },
+  { re: /\*\*(?=\S)([^*\n]*?\S)\*\*/, tag: "b" },
+  { re: /__(?=\S)([^_\n]*?\S)__/, tag: "u" },
+  { re: /~~(?=\S)([^~\n]*?\S)~~/, tag: "s" },
+  { re: /(^|[^*\w])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/, tag: "i", lead: true },
+];
+function mdNodes(s, kb) {
+  const out = [];
+  let rest = String(s || ""), k = 0;
+  while (rest) {
+    let best = null;
+    for (const r of MD_RULES) {
+      const m = r.re.exec(rest);
+      if (!m) continue;
+      const start = m.index + (r.lead ? m[1].length : 0);
+      if (!best || start < best.start) best = { r, m, start };
+    }
+    if (!best) { out.push(rest); break; }
+    const { r, m, start } = best;
+    if (start > 0) out.push(rest.slice(0, start));
+    const key = `${kb}-${k++}`;
+    const kids = mdNodes(r.tag === "a" ? m[1] : r.lead ? m[2] : m[1], key);
+    if (r.tag === "a") out.push(<a key={key} href={m[2]} target="_blank" rel="noreferrer" style={{ color: "#2b6cb0" }}>{kids}</a>);
+    else if (r.tag === "b") out.push(<b key={key}>{kids}</b>);
+    else if (r.tag === "u") out.push(<u key={key}>{kids}</u>);
+    else if (r.tag === "s") out.push(<s key={key}>{kids}</s>);
+    else out.push(<i key={key}>{kids}</i>);
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return out;
+}
+// Текст без розмітки — так його бачить читач і так рахує довжину Telegram.
+const mdPlainText = (md) => String(md || "").replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/^>\s?/, "")).join("\n")
+  .replace(/\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]{1,800})\)/g, "$1")
+  .replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, "$1").replace(/__(?=\S)([^_\n]*?\S)__/g, "$1").replace(/~~(?=\S)([^~\n]*?\S)~~/g, "$1")
+  .replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, "$1$2").trim();
+const PP_CAPTION = 1024;
+function MdText({ text }) {
+  const blocks = [];
+  let quote = null;
+  String(text || "").replace(/\r\n/g, "\n").split("\n").forEach((ln) => {
+    const q = ln.match(/^>\s?(.*)$/);
+    if (q) { (quote = quote || []).push(q[1]); return; }
+    if (quote) { blocks.push({ q: quote }); quote = null; }
+    blocks.push({ t: ln });
+  });
+  if (quote) blocks.push({ q: quote });
+  return (
+    <div data-pp="text" style={{ fontSize: 14.5, lineHeight: 1.5, color: C.ink, overflowWrap: "anywhere" }}>
+      {blocks.map((b, i) => (b.q
+        ? <div key={i} style={{ borderLeft: `3px solid ${C.green}`, background: "rgba(80,104,60,0.09)", borderRadius: 6, padding: "4px 9px", margin: "3px 0" }}>{b.q.map((l, j) => <div key={j}>{mdNodes(l, `q${i}-${j}`)}</div>)}</div>
+        : <div key={i} style={{ minHeight: "1.5em" }}>{mdNodes(b.t, `l${i}`)}</div>))}
+    </div>
+  );
+}
+// Картинки з теки на Диску — через сервер (міст), один раз за сеанс.
+const PP_IMG = new Map();
+function PostImg({ pin, name, ready, alt, style }) {
+  const [src, setSrc] = useState(PP_IMG.get(name) || "");
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!name) return undefined;
+    if (PP_IMG.has(name)) { setSrc(PP_IMG.get(name)); return undefined; }
+    if (ready === false) { setErr("ще завантажується на Диск — натисніть «Оновити» за хвилину"); return undefined; }
+    let stop = false;
+    setErr("");
+    autoApi(pin, "pp_img", { name }, 30000).then((r) => {
+      if (stop) return;
+      if (r.status === 200 && r.j && r.j.ok && r.j.b64) { const u = `data:${r.j.mime || "image/jpeg"};base64,${r.j.b64}`; PP_IMG.set(name, u); setSrc(u); }
+      else setErr((r.j && (r.j.why || r.j.error)) || "картинка не завантажилась");
+    });
+    return () => { stop = true; };
+  }, [name, ready, pin]);
+  if (src) return <img data-pp-img={name} src={src} alt={alt || ""} style={{ display: "block", objectFit: "cover", ...style }} />;
+  return <div data-pp-img-wait={name} style={{ display: "flex", alignItems: "center", justifyContent: "center", background: C.line, color: C.muted, fontSize: 12.5, lineHeight: 1.4, textAlign: "center", padding: 10, boxSizing: "border-box", ...style }}>{err || "Завантажую…"}</div>;
+}
+// Фото для звіту: стискаємо на телефоні (до 1600 px, JPEG) — так воно
+// швидко йде на Диск і вміщується в один запит.
+async function ppJpegB64(file, max = 1600, q = 0.86) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("фото не відкрилось")); im.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", q).split(",")[1] || "";
+  } finally { URL.revokeObjectURL(url); }
+}
+const PP_STATUS = {
+  need_list: "Затвердьте список поїздок", need_inputs: "Додайте фото й цитату", need_choice: "Оберіть картинку",
+  need_approval: "Затвердьте пост", check: "Перевірте групу",
+  claude_new: "Готую (Claude)", claude_post: "Роблю дизайн і текст (Claude)", claude_rework: "Переробляю (Claude)",
+  approved: "Затверджено", published: "Опубліковано", skipped: "Не потрібно", expired: "Не вийшов — час минув", waiting: "Чекаю дня поїздки",
+};
+const PP_KIND_BG = { anons: "#fde446", fakty: "#cfe3f5", zvit: "#f7dde4", kalendar: "#e7eddc" };
+const ppWhen = (it) => (it.kind === "kalendar" ? "щойно затвердите" : it.publishText);
+const ppDay = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}.${m[2]}` : ""; };
+const ppWd = (iso) => { try { return ["нд", "пн", "вт", "ср", "чт", "пт", "сб"][new Date(`${String(iso).slice(0, 10)}T12:00:00Z`).getUTCDay()]; } catch { return ""; } };
+const ppBtnMain = { ...autoBtn, background: C.green, color: "#fff", border: `1.5px solid ${C.green}` };
+const ppTa = { width: "100%", boxSizing: "border-box", border: `1px solid ${C.line}`, borderRadius: 10, padding: "9px 10px", fontSize: 14.5, fontFamily: "inherit", background: "#fff", color: C.ink, lineHeight: 1.45, resize: "vertical" };
+
+function PostDetail({ it, pin, onChanged }) {
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState(null);
+  const [mode, setMode] = useState("");          // "" | "edit" | "rework"
+  const d = it.latest;
+  const baseText = d && d.stage === "post" ? (it.edit && Number(it.edit.v) === d.v && it.edit.text ? it.edit.text : d.text) : "";
+  const [draft, setDraft] = useState(baseText);
+  const [comment, setComment] = useState("");
+  const [picks, setPicks] = useState(() => (it.choice && d && Number(it.choice.v) === d.v ? { ...(it.choice.picks || {}) } : {}));
+  const [quote, setQuote] = useState((it.inputs && it.inputs.quote) || "");
+  const fileRef = useRef(null);
+  useEffect(() => { setDraft(baseText); }, [baseText]);
+  const call = async (op, extra, okText, ms) => {
+    setBusy(op); setMsg(null);
+    const r = await autoApi(pin, op, { key: it.key, v: d ? d.v : 0, ...(extra || {}) }, ms || 20000);
+    setBusy("");
+    const ok = r.status === 200 && r.j && r.j.ok;
+    if (!ok) { setMsg({ ok: false, text: `Не вийшло: ${(r.j && (r.j.why || r.j.error)) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` }); return null; }
+    if (okText) setMsg({ ok: true, text: typeof okText === "function" ? okText(r.j) : okText });
+    onChanged();
+    return r.j;
+  };
+  const len = mdPlainText(mode === "edit" ? draft : baseText).length;
+  const addPhotos = async (files) => {
+    for (const f of Array.from(files || []).slice(0, 4)) {
+      setBusy("pp_photo"); setMsg(null);
+      let b64 = "";
+      try { b64 = await ppJpegB64(f); } catch (e) { setBusy(""); setMsg({ ok: false, text: "Фото не відкрилось — спробуйте інше." }); return; }
+      const r = await autoApi(pin, "pp_photo", { key: it.key, b64 }, 45000);
+      setBusy("");
+      if (!(r.status === 200 && r.j && r.j.ok)) { setMsg({ ok: false, text: `Фото не збереглось: ${(r.j && (r.j.why || r.j.error)) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` }); return; }
+      PP_IMG.set(r.j.name, `data:image/jpeg;base64,${b64}`);
+      onChanged();
+    }
+  };
+  const photos = (it.inputs && it.inputs.photos) || [];
+  const canSkip = !["published", "check", "approved"].includes(it.status);
+  return (
+    <div data-pp-detail={it.key} className="tc-reveal" style={{ background: "#fff", borderRadius: 12, padding: 12, margin: "4px 0 10px" }}>
+      {d && d.note && <p data-pp="note" style={{ margin: "0 0 10px", fontSize: 13, lineHeight: 1.5, color: C.yellowInk, background: C.yellowSoft, borderRadius: 8, padding: "7px 9px" }}>Claude: {d.note}</p>}
+      {it.fail && it.status === "approved" && autoNote(false, `Остання спроба опублікувати (${tgWhen(it.fail.at)}): ${it.fail.why}.`, "pp-fail")}
+
+      {/* Календар: спершу список поїздок місяця */}
+      {it.kind === "kalendar" && (it.status === "need_list" || it.status === "claude_new") && (
+        <div data-pp="trips">
+          <div style={{ fontSize: 13, fontWeight: 800, color: C.inkSoft, marginBottom: 6 }}>Поїздки на {String(it.title).toLowerCase()}:</div>
+          {(it.trips || []).length === 0 && <p style={{ margin: "0 0 8px", fontSize: 13.5, color: C.muted }}>У застосунку ще немає поїздок на цей місяць.</p>}
+          {(it.trips || []).map((x) => (
+            <div key={x.id} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.45, padding: "3px 0", color: C.ink }}>
+              <b style={{ minWidth: 64, color: C.greenDark }}>{ppDay(x.date)} {ppWd(x.date)}</b><span>{x.title}{x.place ? <span style={{ color: C.muted }}> · {x.place}</span> : null}</span>
+            </div>
+          ))}
+          {(it.holidays || []).length > 0 && <p style={{ margin: "6px 0 0", fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Свята в клітинках: {it.holidays.map((h) => `${ppDay(h.date)} ${h.name}`).join(" · ")}</p>}
+          {it.status === "need_list"
+            ? <>
+                <p style={{ margin: "8px 0", fontSize: 12.5, color: C.muted, lineHeight: 1.45 }}>Чогось бракує — додайте поїздку в застосунку й натисніть «Оновити». Коли список готовий — затвердьте, і я зроблю календар.</p>
+                <button data-pp="list-ok" onClick={() => call("pp_list_ok", { ok: true }, "Список затверджено — беруся за календар.")} disabled={Boolean(busy)} style={ppBtnMain}><Check size={14} /> Затвердити список</button>
+              </>
+            : <button data-pp="list-undo" onClick={() => call("pp_list_ok", { ok: false })} disabled={Boolean(busy)} style={{ ...autoBtn, marginTop: 8 }}>Змінити список</button>}
+        </div>
+      )}
+
+      {/* Звіт: фото й цитата від організатора */}
+      {it.kind === "zvit" && (it.status === "need_inputs" || it.status === "waiting" || (it.inputs && !it.latest)) && (
+        <div data-pp="inputs">
+          <div style={{ fontSize: 13, fontWeight: 800, color: C.inkSoft, marginBottom: 6 }}>Фото з поїздки (1–4) — одне з них я поставлю в дизайн:</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {photos.map((n) => (
+              <div key={n} style={{ position: "relative" }}>
+                <PostImg pin={pin} name={n} style={{ width: 76, height: 76, borderRadius: 8 }} />
+                {!(it.inputs && it.inputs.ready) && <button aria-label="Прибрати фото" onClick={() => call("pp_photo_del", { name: n })} style={{ position: "absolute", top: 2, right: 2, width: 22, height: 22, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.6)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}><X size={13} /></button>}
+              </div>
+            ))}
+            {photos.length < 4 && !(it.inputs && it.inputs.ready) && (
+              <button data-pp="photo-add" onClick={() => fileRef.current && fileRef.current.click()} disabled={Boolean(busy)} style={{ width: 76, height: 76, borderRadius: 8, border: `1.5px dashed ${C.green}`, background: C.greenSoft, color: C.greenDark, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, cursor: "pointer", fontFamily: "inherit", fontSize: 11.5, fontWeight: 700 }}>
+                <ImagePlus size={18} />{busy === "pp_photo" ? "…" : "Додати"}
+              </button>
+            )}
+            <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={(e) => { addPhotos(e.target.files); e.target.value = ""; }} />
+          </div>
+          <div style={{ fontSize: 13, fontWeight: 800, color: C.inkSoft, margin: "10px 0 5px" }}>Ваша цитата (як є — я вставлю її в звіт цитатою):</div>
+          <textarea data-pp="quote" value={quote} onChange={(e) => setQuote(e.target.value)} rows={2} disabled={Boolean(it.inputs && it.inputs.ready)} placeholder="Напр.: У тебя есть с собой глинтвейн?" style={ppTa} />
+          {it.inputs && it.inputs.ready
+            ? <><p style={{ margin: "8px 0", fontSize: 13, color: C.greenDark, fontWeight: 700 }}>Передано Claude — звіт буде тут, щойно готовий.</p>
+                <button onClick={() => call("pp_inputs", { ready: false })} disabled={Boolean(busy)} style={autoBtn}>Змінити фото чи цитату</button></>
+            : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                <button data-pp="inputs-ready" onClick={() => call("pp_inputs", { quote, ready: true }, "Передано — роблю звіт.")} disabled={Boolean(busy) || photos.length === 0} style={{ ...ppBtnMain, opacity: photos.length ? 1 : 0.55 }}><Send size={14} /> Готово — передати Claude</button>
+                {quote !== ((it.inputs && it.inputs.quote) || "") && <button onClick={() => call("pp_inputs", { quote }, "Цитату збережено.")} disabled={Boolean(busy)} style={autoBtn}>Зберегти цитату</button>}
+              </div>}
+        </div>
+      )}
+
+      {/* Варіанти картинок */}
+      {d && d.stage === "options" && (
+        <div data-pp="options">
+          {d.slots.map((s) => (
+            <div key={s.id} style={{ marginBottom: 10 }}>
+              {(d.slots.length > 1 || s.label) && <div style={{ fontSize: 13, fontWeight: 800, color: C.inkSoft, marginBottom: 6 }}>{s.label || `Картинка ${s.id}`}</div>}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                {s.items.map((x) => {
+                  const on = picks[s.id] === x.id;
+                  return (
+                    <button key={x.id} data-pp-opt={`${s.id}-${x.id}`} onClick={() => it.status === "need_choice" && setPicks((p) => ({ ...p, [s.id]: x.id }))} aria-pressed={on}
+                      style={{ position: "relative", padding: 0, border: `3px solid ${on ? C.green : "transparent"}`, borderRadius: 12, background: "none", cursor: it.status === "need_choice" ? "pointer" : "default", textAlign: "left", fontFamily: "inherit" }}>
+                      <PostImg pin={pin} name={x.file} ready={x.ready} style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 9 }} />
+                      {on && <span style={{ position: "absolute", top: 6, right: 6, width: 24, height: 24, borderRadius: "50%", background: C.green, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Check size={15} /></span>}
+                      {(x.src || x.note) && <span style={{ display: "block", fontSize: 11.5, color: C.muted, lineHeight: 1.35, padding: "4px 2px 0" }}>{[x.note, x.src].filter(Boolean).join(" · ")}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {it.status === "need_choice" && mode !== "rework" && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button data-pp="choose" onClick={() => call("pp_choose", { picks }, "Обрано — роблю дизайн і текст.")} disabled={Boolean(busy) || d.slots.some((s) => !picks[s.id])} style={{ ...ppBtnMain, opacity: d.slots.some((s) => !picks[s.id]) ? 0.55 : 1 }}><Check size={14} /> Обрати</button>
+              <button data-pp="more" onClick={() => setMode("rework")} disabled={Boolean(busy)} style={autoBtn}><RotateCcw size={14} /> Інші варіанти</button>
+            </div>
+          )}
+          {it.status === "claude_post" && <p style={{ margin: 0, fontSize: 13, color: C.greenDark, fontWeight: 700 }}>Обрано — роблю дизайн і текст.</p>}
+        </div>
+      )}
+
+      {/* Готовий пост: картинка + текст, як у групі */}
+      {d && d.stage === "post" && (
+        <div data-pp="post">
+          <PostImg pin={pin} name={d.image.file} ready={d.image.ready} style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: "12px 12px 0 0" }} />
+          <div style={{ background: C.bg, borderRadius: "0 0 12px 12px", padding: "10px 12px" }}>
+            {mode === "edit"
+              ? <>
+                  <textarea data-pp="edit" value={draft} onChange={(e) => setDraft(e.target.value)} rows={14} style={{ ...ppTa, fontSize: 14 }} />
+                  <p style={{ margin: "5px 0 8px", fontSize: 12, color: C.muted, lineHeight: 1.5 }}>**жирний** · __підкреслений__ · *курсив* · рядок з «&gt; » — цитата · [текст](посилання)</p>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: C.inkSoft, margin: "2px 0 4px" }}>Так буде в групі:</div>
+                  <div style={{ background: "#fff", borderRadius: 10, padding: "8px 10px" }}><MdText text={draft} /></div>
+                </>
+              : <MdText text={baseText} />}
+            <p data-pp="len" style={{ margin: "8px 0 0", fontSize: 12, color: len > PP_CAPTION ? C.rasp : C.muted, fontWeight: len > PP_CAPTION ? 700 : 500, lineHeight: 1.45 }}>
+              {len} / {PP_CAPTION} знаків{len > PP_CAPTION ? " — задовго для підпису під фото: бот опублікує фото й текст двома повідомленнями поспіль. Скоротіть, щоб вийшов один пост." : ""}
+              {it.edit && Number(it.edit.v) === d.v && mode !== "edit" ? " · текст ви правили" : ""}
+            </p>
+          </div>
+          {mode === "edit" && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+              <button data-pp="edit-save" onClick={async () => { const j = await call("pp_edit", { text: draft }, "Текст збережено."); if (j) setMode(""); }} disabled={Boolean(busy)} style={ppBtnMain}><Check size={14} /> Зберегти</button>
+              <button onClick={() => { setDraft(baseText); setMode(""); }} disabled={Boolean(busy)} style={autoBtn}>Скасувати</button>
+              {it.edit && Number(it.edit.v) === d.v && <button onClick={async () => { const j = await call("pp_edit", { text: "" }, "Повернуто текст Claude."); if (j) setMode(""); }} disabled={Boolean(busy)} style={autoBtn}><Undo2 size={14} /> Текст Claude</button>}
+            </div>
+          )}
+          {mode === "" && it.status === "need_approval" && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+              <button data-pp="approve" onClick={() => call("pp_approve", {}, `Затверджено — вийде ${ppWhen(it)}.`)} disabled={Boolean(busy) || !d.image.ready} style={{ ...ppBtnMain, opacity: d.image.ready ? 1 : 0.55 }}><Check size={14} /> Затвердити</button>
+              <button data-pp="edit-open" onClick={() => setMode("edit")} disabled={Boolean(busy)} style={autoBtn}><Pencil size={14} /> Редагувати текст</button>
+              <button data-pp="rework-open" onClick={() => setMode("rework")} disabled={Boolean(busy)} style={autoBtn}><RotateCcw size={14} /> Переробити</button>
+            </div>
+          )}
+          {mode === "" && it.status === "approved" && (
+            <>
+              <p data-pp="scheduled" style={{ margin: "10px 0 8px", fontSize: 13.5, color: C.greenDark, fontWeight: 700, lineHeight: 1.45 }}>
+                {it.due ? (it.imageReady ? "Виходить зараз — протягом кількох хвилин." : "Чекаю, поки картинка ляже на Диск.") : `Вийде ${ppWhen(it)}.`}
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button data-pp="now" onClick={() => { if (window.confirm("Опублікувати цей пост у групі зараз?")) call("pp_now", {}, (j) => `Опубліковано${j.note ? ` (${j.note})` : ""}.`, 60000); }} disabled={Boolean(busy)} style={ppBtnMain}><Send size={14} /> {busy === "pp_now" ? "Публікую…" : "Опублікувати зараз"}</button>
+                <button data-pp="edit-open" onClick={() => setMode("edit")} disabled={Boolean(busy)} style={autoBtn}><Pencil size={14} /> Текст</button>
+                <button data-pp="unapprove" onClick={() => call("pp_unapprove", {}, "Затвердження скасовано.")} disabled={Boolean(busy)} style={autoBtn}>Скасувати затвердження</button>
+              </div>
+            </>
+          )}
+          {it.status === "check" && (
+            <>
+              {autoNote(null, `Telegram не відповів під час публікації (${it.pub && tgWhen(it.pub.at)}) — гляньте в групу. Якщо поста немає — опублікуйте ще раз.`, "pp-check")}
+              <button onClick={() => { if (window.confirm("Поста в групі справді немає? Опублікувати ще раз?")) call("pp_now", { again: true }, "Опубліковано.", 60000); }} disabled={Boolean(busy)} style={{ ...ppBtnMain, marginTop: 8 }}><Send size={14} /> Опублікувати ще раз</button>
+            </>
+          )}
+          {it.status === "published" && it.pub && (
+            <p data-pp="published" style={{ margin: "10px 0 0", fontSize: 13.5, color: C.greenDark, fontWeight: 700 }}>
+              Опубліковано {tgWhen(it.pub.at)}{it.pub.pinned ? " і закріплено" : ""}.{it.pub.link ? <> <a href={it.pub.link} target="_blank" rel="noreferrer" style={{ color: C.greenDark }}>Відкрити в Telegram</a></> : null}
+              {it.pub.note ? <span style={{ display: "block", color: C.yellowInk, fontWeight: 600, marginTop: 4 }}>{it.pub.note}</span> : null}
+            </p>
+          )}
+          {it.status === "claude_rework" && it.rework && <p style={{ margin: "10px 0 0", fontSize: 13, color: C.inkSoft, lineHeight: 1.5 }}>Переробляю: «{it.rework.comment}»</p>}
+        </div>
+      )}
+
+      {it.status === "published" && it.pub && !d && <p style={{ margin: 0, fontSize: 13.5, color: C.greenDark, fontWeight: 700 }}>Опубліковано {tgWhen(it.pub.at)}{it.pub.text ? " (текстом, без картинки)" : ""}.</p>}
+      {it.status === "claude_new" && (
+        <p data-pp="working" style={{ margin: 0, fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5 }}>
+          {it.kind === "zvit" ? "Фото й цитату отримав — роблю звіт." : it.kind === "kalendar" ? "Список затверджено — підбираю фон місяця й роблю календар." : "Шукаю й генерую картинки — покажу кілька варіантів на вибір."}
+        </p>
+      )}
+
+      {mode === "rework" && (
+        <div data-pp="rework" style={{ marginTop: 10 }}>
+          <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} placeholder={d && d.stage === "options" ? "Які картинки шукати? Напр.: більше снігу, без людей, вечірнє місто" : "Що змінити? Напр.: інше фото, коротший текст, додати про кафе"} style={ppTa} />
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+            <button data-pp="rework-send" onClick={async () => { const j = await call("pp_rework", { comment }, "Передано — переробляю."); if (j) { setMode(""); setComment(""); } }} disabled={Boolean(busy) || !comment.trim()} style={{ ...ppBtnMain, opacity: comment.trim() ? 1 : 0.55 }}><Send size={14} /> Надіслати Claude</button>
+            <button onClick={() => setMode("")} disabled={Boolean(busy)} style={autoBtn}>Скасувати</button>
+          </div>
+        </div>
+      )}
+
+      {msg && autoNote(msg.ok, msg.text, `pp-${it.key}`)}
+      {canSkip && mode === "" && (
+        <button data-pp="skip" onClick={() => call("pp_skip", { skip: !it.skip }, it.skip ? "Повернуто в план." : "Добре, цей пост не готую.")} disabled={Boolean(busy)}
+          style={{ border: "none", background: "none", color: C.muted, fontSize: 12.5, fontWeight: 700, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", padding: "10px 0 0" }}>
+          {it.skip ? "Повернути в план" : "Цей пост не потрібен"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PostsPanel({ pin, openSignal }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [sel, setSel] = useState("");
+  const [showOld, setShowOld] = useState(false);
+  const boxRef = useRef(null);
+  const load = useCallback(async (refresh) => {
+    setLoading(true);
+    const r = await autoApi(pin, "pp_list", { refresh: Boolean(refresh) }, refresh ? 50000 : 20000);
+    setLoading(false);
+    if (r.status === 200 && r.j && r.j.ok) setData(r.j);
+    else setData((d) => ({ ...(d || {}), failed: (r.j && (r.j.why || r.j.error)) || `Сервер відповів ${r.status || "— немає зв'язку"}.` }));
+  }, [pin]);
+  useEffect(() => { load(false); }, [load]);
+  useEffect(() => {
+    if (!openSignal) return;
+    setOpen(true); load(true);
+    setTimeout(() => { try { boxRef.current && boxRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* */ } }, 150);
+  }, [openSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const items = (data && data.items) || [];
+  const you = items.filter((x) => x.todo === "you");
+  const claude = items.filter((x) => x.todo === "claude");
+  const planned = items.filter((x) => x.status === "approved");
+  const rest = items.filter((x) => !x.todo && x.status !== "approved");
+  const group = (title, list, k) => list.length > 0 && (
+    <div data-pp-group={k} key={k}>
+      <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: 0.6, margin: "14px 0 6px" }}>{title}</div>
+      {list.map((it) => (
+        <div key={it.key}>
+          <button data-pp-row={it.key} onClick={() => setSel((s) => (s === it.key ? "" : it.key))} aria-expanded={sel === it.key}
+            style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, background: "#fff", border: `1px solid ${sel === it.key ? C.green : C.line}`, borderRadius: 12, padding: "9px 11px", margin: "0 0 6px", cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+            <span style={{ fontSize: 11, fontWeight: 800, color: C.ink, background: PP_KIND_BG[it.kind], borderRadius: 6, padding: "3px 7px", flexShrink: 0 }}>{it.label}</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 14, fontWeight: 800, color: C.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{it.title}{it.kind !== "kalendar" && it.date ? <span style={{ color: C.muted, fontWeight: 600 }}> · {ppDay(it.date)}</span> : null}</span>
+              <span data-pp-status={it.status} style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: it.todo === "you" ? C.rasp : it.status === "approved" || it.status === "published" ? C.greenDark : C.muted, marginTop: 1 }}>
+                {PP_STATUS[it.status] || it.status}{it.status === "approved" ? ` · вийде ${ppWhen(it)}` : it.todo === "you" && it.kind !== "kalendar" ? ` · вихід ${ppWhen(it)}` : ""}
+              </span>
+            </span>
+            <span style={{ display: "flex", color: C.muted, transform: sel === it.key ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
+          </button>
+          {sel === it.key && <PostDetail it={it} pin={pin} onChanged={() => load(false)} />}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div data-pp="panel" ref={boxRef} style={{ marginBottom: 14, scrollMarginTop: 12 }}>
+      <button data-pp="toggle" onClick={() => { const o = !open; setOpen(o); if (o) load(false); }} aria-expanded={open}
+        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.10)", border: "1.5px solid rgba(255,255,255,0.28)", borderRadius: 12, padding: "11px 13px", cursor: "pointer", fontFamily: "inherit", color: "#fff" }}>
+        <Sparkles size={15} />
+        <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 700 }}>Готові пости</span>
+        {data && !data.failed && (
+          <span data-pp="badge" style={{ fontSize: 11.5, fontWeight: 800, padding: "3px 8px", borderRadius: 20, background: you.length ? C.yellow : "rgba(255,255,255,0.18)", color: you.length ? C.greenDark : "#fff" }}>
+            {you.length ? `${you.length} на вас` : claude.length ? "готую" : "усе гаразд"}
+          </span>
+        )}
+        <span style={{ display: "flex", transform: open ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
+      </button>
+      {open && (
+        <div className="tc-reveal" style={{ background: C.card, borderRadius: 14, padding: "6px 14px 14px", marginTop: 8 }}>
+          {!data && <p style={{ margin: "10px 0 0", fontSize: 14, color: C.muted }}>Завантажую…</p>}
+          {data && data.failed && <p data-pp="failed" style={{ margin: "10px 0 0", fontSize: 14, color: C.rasp, lineHeight: 1.5 }}>{data.failed}</p>}
+          {data && data.on === false && autoNote(null, "Готові пости вимкнені — увімкніть у «Автоматизаціях».", "pp-off")}
+          {data && data.bridge === false && autoNote(null, "Міст до Диска не налаштовано у Vercel — пости з теки не прочитаються.", "pp-bridge")}
+          {data && data.syncError && autoNote(false, `Тека на Диску: ${data.syncError}.`, "pp-sync")}
+          {data && (data.syncErrors || []).length > 0 && autoNote(null, `На Диску: ${data.syncErrors.slice(0, 3).join("; ")}.`, "pp-sync-errors")}
+          {data && !data.failed && items.length === 0 && <p data-pp="empty" style={{ margin: "12px 0 0", fontSize: 14, color: C.muted, lineHeight: 1.5 }}>Поки що постів немає. Вони з'являються самі: анонс — за 3 тижні до відкриття запису, факти — за 10 днів, звіт — у день поїздки, календар — з 15-го числа.</p>}
+          {group("Чекають на вас", you, "you")}
+          {group("Готую я (Claude)", claude, "claude")}
+          {group("Заплановано", planned, "planned")}
+          {rest.length > 0 && (
+            showOld ? group("Опубліковано й минулі", rest, "rest")
+              : <button data-pp="show-old" onClick={() => setShowOld(true)} style={{ border: "none", background: "none", color: C.greenDark, fontSize: 13, fontWeight: 800, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", padding: "12px 0 0" }}>Опубліковано й минулі ({rest.length})</button>
+          )}
+          <p style={{ margin: "12px 0 0", fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Я беруся за пости щодня близько 10:20 і 20:20 (звіт — у вечірню сесію, тож фото й цитату додайте до 20:00). Готове з'являється тут протягом 15 хвилин, і вам приходить сповіщення.</p>
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <button data-pp="refresh" onClick={() => load(true)} disabled={loading} style={{ flex: 1, border: `1px solid ${C.line}`, background: "#fff", color: C.greenDark, borderRadius: 10, padding: "9px", fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+              {loading ? <Loader2 size={14} /> : <RefreshCw size={14} />} Оновити
+            </button>
+            {data && data.folder && data.folder.url && (
+              <a href={data.folder.url} target="_blank" rel="noreferrer" style={{ flex: 1, border: `1px solid ${C.line}`, background: "#fff", color: C.greenDark, borderRadius: 10, padding: "9px", fontSize: 13.5, fontWeight: 700, textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><HardDrive size={14} /> Тека на Диску</a>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Панель «Автоматизації» на головному екрані організатора.
 function AutomationsPanel({ pin, auto, setAuto, reload }) {
   const [open, setOpen] = useState(false);
@@ -8631,8 +9045,8 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
     setMsg((m) => ({ ...m, [key]: { ok, text: ok ? okText(r.j) : `Не вийшло: ${(r.j && (r.j.why || r.j.note || r.j.error)) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` } }));
     reload();
   };
-  const botOn = Boolean(cfg && ((cfg.annOn && cfg.annTopic) || (cfg.schedOn && cfg.schedTopic)));
-  const count = cfg ? [botOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn].filter(Boolean).length : 0;
+  const botOn = Boolean(cfg && ((cfg.annOn && cfg.annTopic) || (cfg.schedOn && cfg.schedTopic) || (cfg.ppOn && (cfg.annTopic || cfg.schedTopic))));
+  const count = cfg ? [botOn, cfg.ppOn, cfg.remindOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn].filter(Boolean).length : 0;
   const needTopics = Boolean(cfg && !cfg.annTopic && !cfg.schedTopic);
   const bot = ready ? auto.bot || {} : {};
   const sched = ready ? auto.sched || {} : {};
@@ -8649,7 +9063,7 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
         <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 700 }}>Автоматизації</span>
         {cfg && (
           <span data-auto="badge" style={{ fontSize: 11.5, fontWeight: 800, padding: "3px 8px", borderRadius: 20, background: needTopics ? "rgba(255,255,255,0.18)" : C.yellow, color: needTopics ? "#fff" : C.greenDark }}>
-            {needTopics ? "вкажи гілки" : `${count} з 6`}
+            {needTopics ? "вкажи гілки" : `${count} з 8`}
           </span>
         )}
         <span style={{ display: "flex", transform: open ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
@@ -8668,17 +9082,27 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
                   ? <>Бот <b>@{bot.username}</b>: {bot.admin ? "адміністратор групи" : <b style={{ color: C.rasp }}>не адміністратор — зроби його адміністратором</b>}{bot.admin && !bot.canPin ? <>, <b style={{ color: C.rasp }}>не може закріплювати — дай право «Закріплювати повідомлення»</b></> : ""}.{bot.admin && !bot.canTopics ? <> Якщо гілка анонсів закрита для учасників, дай боту ще право «Керувати гілками» — інакше він туди не напише.</> : ""}</>
                   : <b style={{ color: C.rasp }}>Бот: {bot.why || "не відповідає"}.</b>}
               </div>
-              <AutoRow k="ann" icon={<Megaphone size={16} />} title="Анонс у групі в пн о 18:00" on={cfg.annOn} busy={busy === "annOn"} onChange={(v) => toggle("annOn", v)}
-                hint="Разом зі сповіщенням «Відкрито запис» бот публікує текст, збережений у поїздці («Оголошення для Telegram» → «Зберегти для бота»), з кнопкою «Записатися».">
+              <AutoRow k="pp" icon={<Sparkles size={16} />} title="Готові пости від Claude" on={cfg.ppOn} busy={busy === "ppOn"} onChange={(v) => toggle("ppOn", v)}
+                hint="Анонс (пн 18:00, коли відкривається запис), «Цікаві факти» (вт 16:00 тижня поїздки), звіт (21:00 у день поїздки) і календар місяця. Claude готує картинку й текст, ви затверджуєте в «Готових постах» — бот публікує сам.">
+                {cfg.ppOn && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                    {[["ppAnons", "Анонс"], ["ppFakty", "Цікаві факти"], ["ppZvit", "Звіт"], ["ppKal", "Календар"]].map(([k, n]) => (
+                      <button key={k} data-auto-kind={k} onClick={() => toggle(k, !cfg[k])} disabled={Boolean(busy)} aria-pressed={Boolean(cfg[k])}
+                        style={{ border: `1.5px solid ${cfg[k] ? C.green : C.line}`, background: cfg[k] ? C.greenSoft : "#fff", color: cfg[k] ? C.greenDark : C.muted, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        {cfg[k] ? <Check size={12} /> : null}{n}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {msg.ppOn && autoNote(msg.ppOn.ok, msg.ppOn.text, "ppOn")}
+              </AutoRow>
+              <AutoRow k="ann" icon={<Megaphone size={16} />} title="Текстовий анонс (запасний)" on={cfg.annOn} busy={busy === "annOn"} onChange={(v) => toggle("annOn", v)}
+                hint="Якщо для поїздки немає анонсу з «Готових постів», у пн о 18:00 бот опублікує текст, збережений у поїздці («Оголошення для Telegram» → «Зберегти для бота»).">
                 <TopicField which="ann" cfg={cfg} pin={pin} onCfg={setCfg} label="Гілка для анонсів" hint="Відкрий гілку «Анонси/звіти/інфо» в Telegram, утримай будь-яке повідомлення в ній → «Копіювати посилання» — і встав сюди." />
                 {msg.annOn && autoNote(msg.annOn.ok, msg.annOn.text, "annOn")}
               </AutoRow>
-              <AutoRow k="thanks" icon={<Camera size={16} />} title="«Дякуємо + альбом» після поїздки" on={cfg.thanksOn} busy={busy === "thanksOn"} onChange={(v) => toggle("thanksOn", v)}
-                hint="О 20:00 у день поїздки — у ту саму гілку анонсів, з кнопкою «Відкрити альбом».">
-                {msg.thanksOn && autoNote(msg.thanksOn.ok, msg.thanksOn.text, "thanksOn")}
-              </AutoRow>
-              <AutoRow k="sched" icon={<Pin size={16} />} title="Розклад поїздок у групі" on={cfg.schedOn} busy={busy === "schedOn"} onChange={(v) => toggle("schedOn", v)}
-                hint="Одне закріплене повідомлення зі списком найближчих поїздок і станом запису. Бот сам оновлює його, щойно щось змінилось.">
+              <AutoRow k="sched" icon={<Pin size={16} />} title="Текстовий розклад у групі" on={cfg.schedOn} busy={busy === "schedOn"} onChange={(v) => toggle("schedOn", v)}
+                hint="Гілка нижче потрібна й для календаря-картинки з «Готових постів» (бот його закріплює). Перемикач — лише для додаткового текстового списку найближчих поїздок, який бот сам оновлює.">
                 <TopicField which="sched" cfg={cfg} pin={pin} onCfg={setCfg} label="Гілка «Календар/розклад»" hint="Відкрий гілку «Календар/розклад», утримай будь-яке повідомлення в ній → «Копіювати посилання» — і встав сюди." />
                 {cfg.schedTopic > 0 && (
                   <div style={{ marginTop: 8 }}>
@@ -8696,6 +9120,10 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
               </AutoRow>
 
               {sec("Учасники")}
+              <AutoRow k="remind" icon={<BellRing size={16} />} title="«Ще можна записатися» в пн тижня поїздки" on={cfg.remindOn} busy={busy === "remindOn"} onChange={(v) => toggle("remindOn", v)}
+                hint="О 18:00 у понеділок того тижня, на який припадає поїздка: дата, назва й скільки лишилось місць — лише тим, хто ще не записаний. «Залишилось всього 5 місць… Поспішіть!» теж іде лише їм.">
+                {msg.remindOn && autoNote(msg.remindOn.ok, msg.remindOn.text, "remindOn")}
+              </AutoRow>
               <AutoRow k="min" icon={<Users size={16} />} title="Мало учасників — сповіщення вам" on={cfg.minOn} busy={busy === "minOn"} onChange={(v) => toggle("minOn", v)}
                 hint={`За 2 дні до поїздки о ${cfg.minHour}:00: якщо підтверджених менше мінімуму — сповіщення «Скасувати чи залишити?». У поїздці з'явиться картка з кнопками.`}>
                 {cfg.minOn && (
@@ -11988,6 +12416,8 @@ export default function App() {
   // Який альбом відкрити в «Медіаконтенті» після переходу зі сповіщення.
   const [openAlbum, setOpenAlbum] = useState(null);
   const [focusSec, setFocusSec] = useState(null);
+  // v169: відкрити «Готові пости» (зі сповіщення-нагадування).
+  const [postsSignal, setPostsSignal] = useState(0);
   useEffect(() => {
     goInbox.listener = (g) => setGo({ ...g, n: Date.now() + Math.random() });
     const waiting = goInbox.queue.splice(0);
@@ -12099,6 +12529,13 @@ export default function App() {
     if (g.to === "manage" && !isAdmin) {
       afterPin.current = g;
       openPin("booking");
+      return;
+    }
+    // v169: нагадування про «Готові пости» — панель на головному екрані організатора.
+    if (g.to === "posts") {
+      if (!isAdmin) { afterPin.current = g; openPin("posts"); return; }
+      setSelected(null); setFocusSec(null); setTab("trips");
+      setPostsSignal(Date.now());
       return;
     }
     if (g.to === "photos") {
@@ -12381,6 +12818,7 @@ export default function App() {
             {/* Червоний список і кнопка перекладу — різні за суттю речі:
                 одна про людей, друга про вміст. Тому в них різна форма й
                 між ними помітний проміжок, а не спільна смуга. */}
+            {tab === "trips" && isAdmin && <PostsPanel pin={adminPin} openSignal={postsSignal} />}
             {tab === "trips" && isAdmin && <div><RedList pin={adminPin} /></div>}
             {tab === "trips" && isAdmin && <TgAccessPanel pin={adminPin} />}
             {tab === "trips" && isAdmin && <AutomationsPanel pin={adminPin} auto={auto} setAuto={setAuto} reload={reloadAuto} />}
@@ -12471,8 +12909,8 @@ export default function App() {
           <div className="tc-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 24 }} onClick={closePin}>
             <div className="tc-sheet" onClick={(e) => e.stopPropagation()} style={{ background: C.card, borderRadius: 18, padding: 22, width: "100%", maxWidth: 320, boxShadow: "0 10px 40px rgba(0,0,0,0.3)" }}>
               <h3 style={{ margin: "0 0 6px", fontSize: 18.5, fontWeight: 800, color: C.ink }}>{t("pinTitle")}</h3>
-              {pinReason === "booking" ? (
-                <p style={{ margin: "0 0 16px", fontSize: 14.5, lineHeight: 1.45, fontWeight: 600, color: C.yellowInk, background: C.yellowSoft, border: `1.5px solid ${C.yellow}`, borderRadius: 10, padding: "9px 11px" }}>{t("pinForBooking")}</p>
+              {pinReason === "booking" || pinReason === "posts" ? (
+                <p style={{ margin: "0 0 16px", fontSize: 14.5, lineHeight: 1.45, fontWeight: 600, color: C.yellowInk, background: C.yellowSoft, border: `1.5px solid ${C.yellow}`, borderRadius: 10, padding: "9px 11px" }}>{pinReason === "posts" ? "Щоб відкрити «Готові пости», введіть PIN організатора." : t("pinForBooking")}</p>
               ) : (
                 <p style={{ margin: "0 0 16px", fontSize: 14.5, color: C.muted }}>{t("pinDesc")}</p>
               )}
