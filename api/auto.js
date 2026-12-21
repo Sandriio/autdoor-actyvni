@@ -54,7 +54,7 @@
 // Телефони напряму ці таблиці не читають: лише сервер, службовим ключем.
 // ═══════════════════════════════════════════════════════════════════
 
-export const AUTO_VERSION = "a4";
+export const AUTO_VERSION = "a5";
 const TZ = "Europe/Berlin";
 const TG = "https://api.telegram.org";
 
@@ -1112,7 +1112,11 @@ function ppStatus(it, now) {
   if (kind === "kalendar" && !(st.list && st.list.ok)) return "need_list";
   if (kind === "zvit" && !(st.inputs && st.inputs.ready)) return now.date < it.date ? "waiting" : "need_inputs";
   if (!latest) return "claude_new";
-  if (latest.stage === "options") return st.choice && Number(st.choice.v) === latest.v ? "claude_post" : "need_choice";
+  if (latest.stage === "options") {
+    // «Інші варіанти» з коментарем — це теж робота для Claude (до a5 загублювалось).
+    if (st.rework && Number(st.rework.v) === latest.v) return "claude_rework";
+    return st.choice && Number(st.choice.v) === latest.v ? "claude_post" : "need_choice";
+  }
   if (st.approve && Number(st.approve.v) === latest.v) return "approved";
   if (st.rework && Number(st.rework.v) === latest.v) return "claude_rework";
   return "need_approval";
