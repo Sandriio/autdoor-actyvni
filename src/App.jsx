@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v170 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v171 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v170";
+const APP_VERSION = "v171";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -9047,7 +9047,7 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
     reload();
   };
   const botOn = Boolean(cfg && ((cfg.annOn && cfg.annTopic) || (cfg.schedOn && cfg.schedTopic) || (cfg.ppOn && (cfg.annTopic || cfg.schedTopic))));
-  const count = cfg ? [botOn, cfg.ppOn, cfg.noteOn, cfg.lastCallOn, cfg.remindOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn].filter(Boolean).length : 0;
+  const count = cfg ? [botOn, cfg.ppOn, cfg.noteOn, cfg.lastCallOn, cfg.extOn, cfg.remindOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn].filter(Boolean).length : 0;
   const needTopics = Boolean(cfg && !cfg.annTopic && !cfg.schedTopic);
   const bot = ready ? auto.bot || {} : {};
   const sched = ready ? auto.sched || {} : {};
@@ -9064,7 +9064,7 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
         <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 700 }}>Автоматизації</span>
         {cfg && (
           <span data-auto="badge" style={{ fontSize: 11.5, fontWeight: 800, padding: "3px 8px", borderRadius: 20, background: needTopics ? "rgba(255,255,255,0.18)" : C.yellow, color: needTopics ? "#fff" : C.greenDark }}>
-            {needTopics ? "вкажи гілки" : `${count} з 10`}
+            {needTopics ? "вкажи гілки" : `${count} з 11`}
           </span>
         )}
         <span style={{ display: "flex", transform: open ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
@@ -9109,6 +9109,10 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
               <AutoRow k="lastcall" icon={<Bell size={16} />} title="#нагадування перед дедлайном" on={cfg.lastCallOn} busy={busy === "lastCallOn"} onChange={(v) => toggle("lastCallOn", v)}
                 hint="Напередодні дедлайну о 18:00, відповіддю на анонс: «Завтра о 22:00 набір до групи закривається. Хто ще не записався - поспішайте!» і рядок-заклик (його пише Claude разом з анонсом). Якщо анонс викладали вручну — окремим повідомленням з назвою поїздки.">
                 {msg.lastCallOn && autoNote(msg.lastCallOn.ok, msg.lastCallOn.text, "lastCallOn")}
+              </AutoRow>
+              <AutoRow k="ext" icon={<Hourglass size={16} />} title="«Запис продовжено»" on={cfg.extOn} busy={busy === "extOn"} onChange={(v) => toggle("extOn", v)}
+                hint="Перенесли дедлайн на пізніше, коли запис уже відкритий, — протягом 5 хвилин бот відповідає на анонс «Запис до групи продовжено до …» (з 08:00 до 22:00), виправляє дату у своєму анонсі, надсилає сповіщення тим, хто ще не записаний, а за новим дедлайном знову — «Набір завершено».">
+                {msg.extOn && autoNote(msg.extOn.ok, msg.extOn.text, "extOn")}
               </AutoRow>
               <AutoRow k="sched" icon={<Pin size={16} />} title="Текстовий розклад у групі" on={cfg.schedOn} busy={busy === "schedOn"} onChange={(v) => toggle("schedOn", v)}
                 hint="Гілка нижче потрібна й для календаря-картинки з «Готових постів» (бот його закріплює). Перемикач — лише для додаткового текстового списку найближчих поїздок, який бот сам оновлює.">
@@ -11648,6 +11652,7 @@ function TripForm({ initial, onSave, onCancel, others, pin }) {
               ) : (
                 <p style={{ fontSize: 13, color: C.muted, margin: "0 0 12px", lineHeight: 1.45 }}>
                   Після цього часу кнопка «Записатися» закривається сама. Порожнє поле — запис без обмеження в часі.
+                  {" "}Перенесете дедлайн на пізніше, коли запис уже відкритий, — бот сам повідомить групу «Запис продовжено» й виправить дату в анонсі (Автоматизації).
                 </p>
               )}
             </Field>
