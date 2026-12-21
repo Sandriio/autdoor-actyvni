@@ -1,4 +1,10 @@
-// ═══ Tropa Club · api/push.js · ВЕРСІЯ p8 ═══
+// ═══ Tropa Club · api/push.js · ВЕРСІЯ p9 ═══
+// p9 (v168) — АДРЕСНІ сповіщення (режим target): лише на названі телефони —
+//      учасникам поїздки «Як вам поїздка?», людині, яку записано з черги.
+//      Право — слово годинника (PUSH_SECRET). Режим навмисно окремий: старий
+//      push.js (p8) про target не знає, а без msgs і title відповідає «no
+//      title» — тож адресне сповіщення ніколи не піде всім підписаним.
+//      Відповідь має позначку targeted: true. Решта — як у p8.
 // p8 (v167) — режим «Знайти організатора» (p7) прибрано разом із функцією в
 //      застосунку (так попросив організатор). Решта — як у p6.
 // p6 (v153) — перевірка «із заблокованим екраном»: testDevice.delay (до 40 с)
@@ -269,6 +275,34 @@ async function sb(fn, body) {
   return txt ? JSON.parse(txt) : null;
 }
 
+// Розсилка переліку підписок (p9: спільна для звичайної й адресної).
+// Пачками по 20: одночасно всім — і функція впирається в ліміт часу, по
+// одному — надто повільно. Мертві підписки (404/410) прибираємо. Коди
+// відмов (p5): { "410": 2, "403": 1 }; "0" — сервер сповіщень не відповів.
+async function deliverAll(subs, payloadFor) {
+  const cache = {};
+  let sent = 0, failed = 0;
+  const dead = [];
+  const codes = {};
+  for (let i = 0; i < subs.length; i += 20) {
+    const chunk = subs.slice(i, i + 20);
+    const out = await Promise.all(chunk.map((s) => {
+      const lang = langOf(s.lang);
+      if (!cache[lang]) cache[lang] = payloadFor(lang);
+      return sendOne(s, cache[lang]).catch(() => ({ ok: false, gone: false }));
+    }));
+    out.forEach((r, k) => {
+      if (r.ok) sent++;
+      else { failed++; const c = String(Number(r.status) || 0); codes[c] = (codes[c] || 0) + 1; }
+      if (r.gone) dead.push(chunk[k].endpoint);
+    });
+  }
+  for (const e of dead) {
+    await sb("push_unsubscribe", { p_endpoint: e }).catch(() => {});
+  }
+  return { sent, failed, removed: dead.length, codes };
+}
+
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "content-type");
@@ -285,7 +319,7 @@ export default async function handler(req, res) {
     //   pin    — для застосунку в руках організатора; перевіряється в базі.
     // Раніше застосунок надсилав secret, і той лежав у відкритому коді:
     // будь-хто міг розіслати сповіщення на всі телефони.
-    const { secret, pin, title, body, url, tag, msgs, notifyBooking, notifyDecision, onlyAdmin, testDevice } = req.body || {};
+    const { secret, pin, title, body, url, tag, msgs, notifyBooking, notifyDecision, onlyAdmin, testDevice, target } = req.body || {};
 
     // Окремий режим: сповістити ЛИШЕ організатора про новий запис.
     // Авторизації тут немає — її замінює ключ самого запису. Він
@@ -405,6 +439,24 @@ export default async function handler(req, res) {
       });
       return;
     }
+    // Окремий режим (p9): адресне — лише на телефони з переліку endpoints.
+    if (target && typeof target === "object") {
+      if (!(Boolean(secret) && secret === process.env.PUSH_SECRET)) { res.status(403).json({ error: "not allowed" }); return; }
+      if (!process.env.VAPID_PRIVATE_KEY) { res.status(500).json({ error: "VAPID_PRIVATE_KEY not set in Vercel" }); return; }
+      const tpack = target.msgs && typeof target.msgs === "object" ? target.msgs : null;
+      if (!tpack) { res.status(400).json({ error: "no msgs" }); return; }
+      const want = new Set((Array.isArray(target.endpoints) ? target.endpoints : []).map((e) => String(e)).filter((e) => /^https:\/\/\S{10,700}$/.test(e)).slice(0, 300));
+      if (want.size === 0) { res.status(200).json({ targeted: true, sent: 0, failed: 0, note: "no targets" }); return; }
+      const all = (await sb("push_list", { p_secret: process.env.PUSH_SECRET, p_only_admin: false })) || [];
+      const list = all.filter((x) => x && want.has(x.endpoint));
+      if (list.length === 0) { res.status(200).json({ targeted: true, sent: 0, failed: 0, note: "no subscribers", total: want.size }); return; }
+      const r = await deliverAll(list, (lang) => {
+        const m = tpack[lang] || tpack.uk || tpack.en || Object.values(tpack)[0] || {};
+        return JSON.stringify({ title: m.title || "Tropa Club", body: m.body || "", url: safeUrl(target.url), tag: String(target.tag || "tropa").slice(0, 80) });
+      });
+      res.status(200).json({ targeted: true, sent: r.sent, failed: r.failed, removed: r.removed, total: want.size, devices: list.length, ...(r.failed ? { codes: r.codes } : {}) });
+      return;
+    }
     if (!process.env.VAPID_PRIVATE_KEY) {
       res.status(500).json({ error: "VAPID_PRIVATE_KEY not set in Vercel" });
       return;
@@ -445,34 +497,8 @@ export default async function handler(req, res) {
         tag: tag || "tropa",
       });
     };
-    const cache = {};
-    let sent = 0, failed = 0;
-    const dead = [];
-    // Коди відмов серверів сповіщень (p5): { "410": 2, "403": 1 }; "0" — сервер
-    // не відповів. Годинник записує їх у журнал надсилань.
-    const codes = {};
-
-    // Розсилаємо пачками по 20: одночасно всім — і функція впирається
-    // в ліміт часу, по одному — надто повільно.
-    for (let i = 0; i < subs.length; i += 20) {
-      const chunk = subs.slice(i, i + 20);
-      const out = await Promise.all(chunk.map((s) => {
-        const lang = langOf(s.lang);
-        if (!cache[lang]) cache[lang] = payloadFor(lang);
-        return sendOne(s, cache[lang]).catch(() => ({ ok: false, gone: false }));
-      }));
-      out.forEach((r, k) => {
-        if (r.ok) sent++;
-        else { failed++; const c = String(Number(r.status) || 0); codes[c] = (codes[c] || 0) + 1; }
-        if (r.gone) dead.push(chunk[k].endpoint);
-      });
-    }
-
-    for (const e of dead) {
-      await sb("push_unsubscribe", { p_endpoint: e }).catch(() => {});
-    }
-
-    res.status(200).json({ sent, failed, removed: dead.length, ...(failed ? { codes } : {}) });
+    const r = await deliverAll(subs, payloadFor);
+    res.status(200).json({ sent: r.sent, failed: r.failed, removed: r.removed, ...(r.failed ? { codes: r.codes } : {}) });
   } catch (e) {
     res.status(500).json({ error: String((e && e.message) || e) });
   }

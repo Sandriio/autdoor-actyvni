@@ -1,4 +1,16 @@
-// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g6 ═══
+// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g7 ═══
+// g7 (v168) — АВТОМАТИЗАЦІЇ (логіка — у api/auto.js):
+//      • дія auto { pin, op } — панель «Автоматизації» організатора:
+//        налаштування, перевірка гілок групи, «опублікувати зараз», розклад
+//        і резервна копія вручну, черга й відгуки поїздки;
+//      • черга очікування для учасника: wl_me, wl_join, wl_leave (з квитком
+//        — людину впізнаємо за номером у Telegram);
+//      • відгук після поїздки: fb_me, fb_send (свій запис доводить ключ
+//        запису, як і при правці);
+//      • запис (book_trip): черга має перевагу — спершу записуємо з черги,
+//        і поки хтось чекає, новий запис відповідає «місць немає»;
+//      • учасник зняв свій запис (cancel_booking) — одразу записуємо
+//        першого з черги, не чекаючи годинника.
 // g6 (v166) — ЗАПИС НЕ РАНІШЕ ЗА ОФІЦІЙНИЙ ПОЧАТОК: записатися на поїздку
 //      можна з понеділка о 18:00 «за два тижні» (поїздка у вівторок–неділю
 //      — понеділок попереднього тижня, у понеділок — за 14 днів). Це та
@@ -120,9 +132,10 @@
 
 import crypto from "crypto";
 import zlib from "zlib";
+import { autoAction, loadAuto, wlMe, wlJoin, wlLeave, wlGate, wlPromote, fbMe, fbSend, missingTable as autoMissing } from "./auto.js";
 
 export const config = { maxDuration: 30 };
-export const VERSION = "g6";
+export const VERSION = "g7";
 
 // g6: початок запису — понеділок о 18:00 «за два тижні» (берлінський час).
 // Те саме правило — openDayOf у push-cron.js і bookingOpenDay у App.jsx.
@@ -1050,7 +1063,7 @@ export default async function handler(req, res) {
   const action = String(body.action || "");
   try {
     // Для дій застосунку перевірка діє, лише коли все налаштовано (ready).
-    const needReady = ["status", "check", "begin", "poll", "link", "pin", "trips", "rpc"].includes(action);
+    const needReady = ["status", "check", "begin", "poll", "link", "pin", "trips", "rpc", "wl_me", "wl_join", "wl_leave", "fb_me", "fb_send"].includes(action);
     const rd = wanted && needReady ? await ready(C, E) : null;
     const gate = wanted && (!needReady || Boolean(rd && rd.ok));
     const devOpts = () => {
@@ -1127,6 +1140,18 @@ export default async function handler(req, res) {
           res.status(400).json({ code: "P0001", details: null, hint: null, message: "Zapys shche ne pochavsia" });
           return;
         }
+        // g7: черга має перевагу. Не більше 8 с — запис не має висіти.
+        if (fn === "book_trip") {
+          const au = await loadAuto(E).catch(() => null);
+          const q = au && !au.error ? await Promise.race([
+            wlGate(E, au.cfg, String(args.p_trip_id || ""), `https://${req.headers.host}`, Number(args.p_people) || 1).catch(() => ({ blocked: false })),
+            new Promise((ok) => setTimeout(() => ok({ blocked: false }), 8000)),
+          ]) : { blocked: false };
+          if (q.blocked) {
+            res.status(400).json({ code: "P0001", details: null, hint: q.note || null, message: "Nemaye vilnykh mists" });
+            return;
+          }
+        }
       }
       // g4: чи база вже знала цю підписку — питаємо ДО запису. Порожній
       // перелік чи помилку вважаємо «невідомо»: інакше збій у налаштуваннях
@@ -1157,9 +1182,69 @@ export default async function handler(req, res) {
         }
       }
       if (r.ok && pushWas) res.setHeader("X-Tropa-Push", pushWas);
+      // g7: місце звільнилось — одразу записуємо першого з черги (до 8 с).
+      if (r.ok && fn === "cancel_booking") {
+        await Promise.race([
+          wlPromote(E, { origin: `https://${req.headers.host}` }).catch(() => []),
+          new Promise((ok) => setTimeout(ok, 8000)),
+        ]);
+      }
       res.statusCode = r.status;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.end(txt);
+      return;
+    }
+
+    // g7: черга очікування — лише з квитком (людина = номер у Telegram).
+    if (action === "wl_me" || action === "wl_join" || action === "wl_leave") {
+      res.setHeader("Cache-Control", "no-store");
+      const tripId = String(body.tripId || "").slice(0, 100);
+      if (!tripId) { res.status(400).json({ error: "немає поїздки", code: "trip" }); return; }
+      if (!gate) { res.status(200).json({ ok: true, on: false, why: "gate" }); return; }
+      const who = await checkToken(E, C, body.token, action !== "wl_me", devOpts());
+      if (!who.ok) { res.status(403).json({ gate: true, ok: false, reason: who.reason || "bad", group: C.group, join: groupLink(C.group) }); return; }
+      if (who.admin || !who.uid) { res.status(200).json({ ok: true, on: false, why: "admin" }); return; }
+      const au = await loadAuto(E);
+      if (au.error) { res.status(200).json({ ok: true, on: false, why: "sql" }); return; }
+      try {
+        if (action === "wl_me") { res.status(200).json(await wlMe(E, au.cfg, who.uid, tripId)); return; }
+        if (action === "wl_leave") { res.status(200).json(await wlLeave(E, au.cfg, who.uid, tripId)); return; }
+        const r = await wlJoin(E, au.cfg, who, { ...body, tripId });
+        res.status(r.status).json(r.j);
+      } catch (e) {
+        if (autoMissing(e)) { res.status(200).json({ ok: true, on: false, why: "sql" }); return; }
+        res.status(502).json({ error: "база не відповіла — спробуй ще раз", code: "db" });
+      }
+      return;
+    }
+    // g7: відгук після поїздки. Свій запис доводить ключ запису; з увімкненим
+    // входом — ще й квиток учасника.
+    if (action === "fb_me" || action === "fb_send") {
+      res.setHeader("Cache-Control", "no-store");
+      let who = null;
+      if (gate) {
+        who = await checkToken(E, C, body.token, action === "fb_send", devOpts());
+        if (!who.ok) { res.status(403).json({ gate: true, ok: false, reason: who.reason || "bad", group: C.group, join: groupLink(C.group) }); return; }
+      }
+      const tripId = String(body.tripId || "").slice(0, 100);
+      if (!tripId) { res.status(400).json({ error: "немає поїздки", code: "trip" }); return; }
+      const au = await loadAuto(E);
+      if (au.error) { res.status(200).json({ ok: true, on: false, why: "sql" }); return; }
+      try {
+        const r = action === "fb_me" ? await fbMe(E, { ...body, tripId }) : await fbSend(E, au.cfg, who, { ...body, tripId });
+        res.status(r.status).json({ on: au.cfg.fbOn, ...r.j });
+      } catch (e) {
+        if (autoMissing(e)) { res.status(200).json({ ok: true, on: false, why: "sql" }); return; }
+        res.status(502).json({ error: "база не відповіла — спробуй ще раз", code: "db" });
+      }
+      return;
+    }
+    // g7: панель «Автоматизації» організатора (api/auto.js).
+    if (action === "auto") {
+      res.setHeader("Cache-Control", "no-store");
+      if (!(await pinOk(E, body.pin))) { res.status(403).json({ error: "потрібен PIN організатора", code: "pin" }); return; }
+      const r = await autoAction(E, body, { bot: C.bot, group: C.group });
+      res.status(r.status).json(r.j);
       return;
     }
 

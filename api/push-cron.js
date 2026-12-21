@@ -1,4 +1,19 @@
-// ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c16 ═══
+// ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c17 ═══
+// c17 (v168) — АВТОМАТИЗАЦІЇ за розкладом (логіка — api/auto.js,
+//       налаштування — панель «Автоматизації» в застосунку):
+//       • пн 18:00, разом із «Відкрито запис», — бот публікує в гілці
+//         анонсів збережений текст оголошення (ключ tgann:<id>);
+//       • у день поїздки о 20:00 — «Дякуємо + альбом» у ту саму гілку
+//         (tgend:<id>);
+//       • за 2 дні до поїздки о 18:00 — «Мало учасників» організаторові,
+//         якщо підтверджених менше мінімуму (min:<id>:<дата>);
+//       • наступного дня після поїздки об 11:00 — «Як вам поїздка?» лише
+//         учасникам (fb:<id>, адресне сповіщення, push.js p9);
+//       • неділя 19:00 — тижневий звіт організаторові (week:<дата>);
+//       • неділя з 03:00 — резервна копія на Google Диск (backup:<дата>);
+//       • щоразу: черга очікування (звільнилось місце — записати першого)
+//         і закріплений розклад у гілці «Календар/розклад» (лише коли щось
+//         змінилось). Звіт — у полі auto відповіді годинника.
 // c16 — «Поїздка завершена» — о 20:00 у день поїздки, а не о 21:00 (так
 //       попросив організатор 07.12). Тієї ж хвилини картка в застосунку
 //       показує «Завершено» (App.jsx v156, TRIP_DONE_FROM): напис і
@@ -112,6 +127,12 @@
 // в поясі Europe/Berlin, інакше влітку все приїжджало б на дві години
 // раніше.
 // ═══════════════════════════════════════════════════════════════════
+
+import {
+  loadAuto, autoEnv, postAnnouncement, postTextOf, postThanks, updateSchedule, wlPromote, wlCounts,
+  fbTargets, FB_MSG, MIN_MSG, minDue, fbDue, weekDue, backupDue, weekReport, makeBackup,
+  notifyAdminOnce, POST_FAIL_MSG,
+} from "./auto.js";
 
 export const config = { maxDuration: 60 };
 
@@ -242,13 +263,19 @@ async function sbService(fn, body) {
 //             повтору не робимо: він міг би задвоїти сповіщення.
 // Раніше бралось лише «сервер відповів 200», навіть якщо жоден телефон
 // сповіщення не прийняв.
-export async function sendPush(origin, msgs, tag, url, onlyAdmin) {
+// endpoints (c17) — адресне сповіщення лише на ці телефони (push.js p9,
+// режим target). Порожній перелік — нікому, а не всім.
+export async function sendPush(origin, msgs, tag, url, onlyAdmin, endpoints) {
+  const target = Array.isArray(endpoints);
+  if (target && endpoints.length === 0) return { ok: true, sent: 0, failed: 0, note: "немає кому — у тих, хто їздив, сповіщення не ввімкнені" };
   let r;
   try {
     r = await fetch(`${origin}/api/push`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secret: process.env.PUSH_SECRET, msgs, url: url || "/", tag, onlyAdmin: Boolean(onlyAdmin) }),
+      body: JSON.stringify(target
+        ? { secret: process.env.PUSH_SECRET, target: { endpoints, msgs, url: url || "/", tag } }
+        : { secret: process.env.PUSH_SECRET, msgs, url: url || "/", tag, onlyAdmin: Boolean(onlyAdmin) }),
       signal: AbortSignal.timeout(25000),
     });
   } catch (e) {
@@ -256,6 +283,8 @@ export async function sendPush(origin, msgs, tag, url, onlyAdmin) {
   }
   let j = null;
   try { j = await r.json(); } catch { /* не JSON */ }
+  // Старий push.js (p8) адресного режиму не знає — відповідає «no title», нічого не розіславши.
+  if (target && (!r.ok ? j && j.error === "no title" : !(j && j.targeted))) return { ok: false, sent: 0, failed: 0, note: "на сервері старий api/push.js — завантаж новий (p9)" };
   // Помилка з поясненням від самого api/push ({ error }) — він повертає її
   // лише ДО надсилання, тож повтор безпечний. Будь-що інше (Vercel 502/504
   // зі своєю сторінкою) могло статися вже після того, як телефони
@@ -581,6 +610,7 @@ function build(kind, tr, extra) {
 
 const r404 = (e) => /404/.test(String((e && e.message) || ""));
 
+
 export default async function handler(req, res) {
   // Ключ приймаємо двома шляхами.
   //
@@ -627,6 +657,15 @@ export default async function handler(req, res) {
   const report = [];
   const trainTrips = [];
 
+  // c17: автоматизації. Не завантажились (немає таблиці, база мовчить) —
+  // решта годинника працює, як і раніше.
+  const AE = { url: process.env.SUPABASE_URL, svc: process.env.SUPABASE_SERVICE_ROLE_KEY, anon: process.env.SUPABASE_ANON_KEY };
+  const AT = autoEnv();
+  const nowA = { ...nowB, min: nowMin };
+  const autoList = (trips || []).map((r) => ({ id: String(r && r.id), tr: (r && r.data) || {} }));
+  const AU = await loadAuto(AE).catch((e) => ({ error: String((e && e.message) || e).slice(0, 120) }));
+  const AC = AU && !AU.error ? AU.cfg : null;
+
   // Поїздки в розробці повністю пропускаємо. Без цього чернетка сама
   // розіслала б усім «набір відкрито» зі своєю назвою — тобто показала
   // б саме те, що від глядачів ховається. Пропускаємо ДО журналу
@@ -670,6 +709,30 @@ export default async function handler(req, res) {
     const openDue = openDueAt(date, nowB.date, nowMin);
     if (openDue) planned.push({ key: `open:${id}`, tag: tag("open"), msgs: build("open", tr), url: goTo(id, GO.open) });
     else why.push(`open — потрібен понеділок ${openDay} після 18:00 (минув — найближчий понеділок до поїздки) · зараз ${nowB.date} ${hhmm(nowMin)}`);
+    // c17: тієї ж хвилини бот публікує анонс у групі — збережений текст.
+    if (AC && AC.annOn && AC.annTopic && openDue) {
+      if (postTextOf(tr)) planned.push({ key: `tgann:${id}`, title: `Анонс у Telegram: ${name}`, job: async () => {
+        const r = await postAnnouncement(AE, AT, AC, id, tr);
+        if (!r.ok) {
+          // Анонс не вийшов — одразу кажемо організаторові (один раз), щоб він
+          // встиг опублікувати сам; годинник однаково спробує ще.
+          await notifyAdminOnce(AE, origin, `tgann-fail:${id}`, POST_FAIL_MSG(tr, r.why), goTo(id, "manage")).catch(() => {});
+          throw new Error(r.why);
+        }
+        return `анонс опубліковано в групі${r.link ? ` — ${r.link}` : ""}`;
+      } });
+      else why.push("tgann — немає збереженого тексту для бота (Оголошення для Telegram → «Зберегти для бота»)");
+    }
+    // c17: мінімум учасників — за 2 дні до поїздки, лише організаторові.
+    if (AC && minDue(AC, tr, nowA)) {
+      if ((taken[id] || 0) < AC.minPeople) planned.push({ key: `min:${id}:${date}`, tag: tag("min"), admin: true, msgs: MIN_MSG(tr, taken[id] || 0, AC.minPeople), url: goTo(id, "manage") });
+      else why.push(`min — підтверджених ${taken[id] || 0}, мінімум ${AC.minPeople}: усе гаразд`);
+    }
+    // c17: наступного дня після поїздки — «Як вам поїздка?» лише учасникам.
+    if (AC && fbDue(AC, tr, nowA)) {
+      planned.push({ key: `fb:${id}`, tag: tag("fb"), msgs: FB_MSG(tr), url: goTo(id, "feedback"), mustPrepare: true,
+        prepare: async (p) => { const t = await fbTargets(AE, id); p.endpoints = t.endpoints; } });
+    }
 
     // ② Лишається мало місць. Перевіряється щоразу, надсилається один раз.
     //    Вночі (22:00–07:00) чекає ранку: заявку можуть прийняти й опівночі,
@@ -756,6 +819,19 @@ export default async function handler(req, res) {
           },
         });
       } else why.push(`end — треба після ${hhmm(TRIP_END_FROM)} · зараз ${hhmm(nowMin)}`);
+      // c17: «Дякуємо + альбом» у гілці анонсів — о 20:00, після сповіщення.
+      if (AC && AC.thanksOn && AC.annTopic && nowMin >= TRIP_END_FROM) {
+        planned.push({ key: `tgend:${id}`, title: `Подяка в Telegram: ${name}`, job: async () => {
+          let albumId = "";
+          try { albumId = String((await bridgeAlbum(tr, id)).id || ""); } catch { albumId = ""; }
+          const r = await postThanks(AE, AT, AC, id, tr, albumId);
+          if (!r.ok) {
+            await notifyAdminOnce(AE, origin, `tgend-fail:${id}`, POST_FAIL_MSG(tr, r.why, "подяку"), goTo(id, "manage")).catch(() => {});
+            throw new Error(r.why);
+          }
+          return `подяку опубліковано в групі${albumId ? " (з альбомом)" : ""}`;
+        } });
+      }
     } else {
       why.push(`meet — тільки в день поїздки · зараз днів ${days}`);
     }
@@ -774,6 +850,19 @@ export default async function handler(req, res) {
     } catch (e) {
       report.push({ id: row && row.id, error: `поїздку пропущено через помилку в даних: ${String((e && e.message) || e).slice(0, 160)}` });
     }
+  }
+
+  // c17: тижневий звіт (неділя 19:00) і резервна копія (неділя з 03:00).
+  if (AC && weekDue(AC, nowA)) {
+    planned.push({ key: `week:${nowB.date}`, tag: "week", admin: true, url: "/", mustPrepare: true,
+      msgs: { uk: { title: "Тиждень Tropa Club", body: "" } },
+      prepare: async (p) => { p.msgs = (await weekReport(AE, AU, autoList, taken, nowA)).msgs; } });
+  }
+  if (AC && backupDue(AC, nowA)) {
+    planned.push({ key: `backup:${nowB.date}`, title: "Резервна копія на Google Диск", job: async () => {
+      const b = await makeBackup(AE, nowA);
+      return `копія ${b.name || ""} — ${Math.max(1, Math.round((b.size || 0) / 1024))} КБ`;
+    } });
   }
 
   // Пульс. Ставимо ДО надсилання: навіть якщо далі щось впаде, буде
@@ -861,11 +950,18 @@ export default async function handler(req, res) {
       // для «Поїздка завершена»). Не вийшло — сповіщення йде як раніше.
       if (p.prepare) {
         try { await p.prepare(p); }
-        catch (e) { skipped.push(`${p.key}: без альбому — ${String((e && e.message) || e).slice(0, 120)}`); }
+        catch (e) {
+          // c17: без підготовки (кому надсилати, текст звіту) не надсилаємо зовсім.
+          if (p.mustPrepare) {
+            await record(p.key, p.key, { ok: false, sent: 0, failed: 0, note: `не підготовлено: ${String((e && e.message) || e).slice(0, 120)}` });
+            continue;
+          }
+          skipped.push(`${p.key}: без альбому — ${String((e && e.message) || e).slice(0, 120)}`);
+        }
       }
       // Якщо надсилання впаде, це не має валити весь прохід: решта
       // сповіщень мусить дійти.
-      const res = await sendPush(origin, p.msgs, p.tag, p.url, p.admin);
+      const res = await sendPush(origin, p.msgs, p.tag, p.url, p.admin, p.endpoints);
       await record(p.key, p.msgs && p.msgs.uk && p.msgs.uk.title, res);
     }
   };
@@ -874,6 +970,23 @@ export default async function handler(req, res) {
   const rank = (p) => (p.job ? 2 : p.prepare ? 1 : 0);
   const ordered = planned.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
   if (!debug) await deliver(ordered);
+
+  // c17: черга очікування й розклад у групі — щоразу, без журналу: обидва
+  // самі знають, чи є що робити (вільне місце; зміна в розкладі).
+  const autoNotes = [];
+  if (!AC) autoNotes.push(`автоматизації вимкнені: ${(AU && AU.error) || "не завантажились"}`);
+  else if (!debug) {
+    if (AC.wlOn) {
+      try { autoNotes.push(...(await wlPromote(AE, { origin, trips: autoList, taken, nowB: nowA }))); }
+      catch (e) { autoNotes.push(`черга: ${String((e && e.message) || e).slice(0, 120)}`); }
+    }
+    if (AC.schedOn && AC.schedTopic) {
+      try {
+        const r = await updateSchedule(AE, AT, AC, AU.sched, autoList, taken, await wlCounts(AE), nowA);
+        autoNotes.push(`розклад у групі: ${r.note}`);
+      } catch (e) { autoNotes.push(`розклад у групі: ${String((e && e.message) || e).slice(0, 120)}`); }
+    }
+  }
 
   // Звірка поїздів. Сам похід у DB робить api/trains.js — той самий, що
   // показує стан поїздів у застосунку; &fresh=… обходить двохвилинний кеш.
@@ -948,16 +1061,17 @@ export default async function handler(req, res) {
 
   if (debug) {
     res.status(200).json({
-      version: "c16",
+      version: "c17",
       berlin: nowText,
       window: "від моменту й пізніше",
       trips: report,
-      planned: ordered.concat(trainPlanned).map((p) => p.job ? `${p.key} → дія: альбом «${albumName(trips.find((x) => p.key.startsWith(`album:${x.id}:`))?.data || {})}»`
+      planned: ordered.concat(trainPlanned).map((p) => p.job ? (p.key.startsWith("album:") ? `${p.key} → дія: альбом «${albumName(trips.find((x) => p.key.startsWith(`album:${x.id}:`))?.data || {})}»` : `${p.key} → дія: ${p.title || p.key}`)
         : `${p.key}${p.items ? ` [змін: ${p.items.length}]` : ""} → ${p.url}${p.prepare ? " (або в альбом поїздки)" : ""}${p.admin ? " (лише організаторові)" : ""} · тег ${p.tag}`),
       meetBefore: `нагадування про збір — за ${MEET_BEFORE / 60} год`,
       schedulePreview: trainPlanned.filter((p) => p.items).map((p) => p.build(p.items).uk),
       trains: trainReport,
       pulse: beat,
+      auto: AC ? { cfg: AC, notes: autoNotes } : autoNotes,
       note: "РЕЖИМ ЗВІТУ — нічого не надіслано",
     });
     return;
@@ -985,7 +1099,7 @@ export default async function handler(req, res) {
   }
 
   res.status(200).json({
-    version: "c16", berlin: nowText, pulse: beat, planned: planned.length + trainPlanned.length, sent, skipped,
+    version: "c17", berlin: nowText, pulse: beat, planned: planned.length + trainPlanned.length, sent, skipped, auto: autoNotes,
     journal: journalOk === null ? "нічого не надсилалось" : journalOk ? "записано" : "не пишеться — виконай supabase-v140.sql",
     trains: trainReport, telegram,
   });
