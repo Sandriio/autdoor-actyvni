@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v167 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v168 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -7,7 +7,8 @@ import {
   Waves, Building2, Camera, Settings, Pencil, Trash2, TreePine, Landmark, Bike, ClipboardCheck, Loader2, Play, Lock, Info as InfoIcon,
   GripVertical, Copy, Sparkles, Undo2, Download, Megaphone, RotateCcw, ClipboardPaste, Route, FileUp,
   Archive, ArchiveRestore, ImagePlus, RefreshCw, LogOut, Key, Dices, Eraser, X,
-  Bus, ChevronDown, Check, Bell, BellRing
+  Bus, ChevronDown, Check, Bell, BellRing,
+  Star, Bot, Pin, Hourglass, ListOrdered, HardDrive, BarChart3, MessageSquareHeart, Zap,
 } from "lucide-react";
 // Вікно з картою додаткових місць (v156) малюється прямо в <body>: так
 // його не зачепить жоден transform чи overflow сторінки поїздки.
@@ -34,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v167";
+const APP_VERSION = "v168";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -498,7 +499,8 @@ function pushFailText(r) {
 // album — альбом поїздки в «Медіаконтенті» (&album=<тека Диска>, v139).
 const GO_CACHE = "tropa-go";     // ті самі назви, що в public/sw.js
 const GO_KEY = "/__tropa-go";
-const GO_PLACES = ["top", "booking", "meeting", "contact", "manage", "home", "photos", "guests", "travel", "album"];
+// v168: feedback — «Як вам поїздка?» (сповіщення наступного дня після поїздки).
+const GO_PLACES = ["top", "booking", "meeting", "contact", "manage", "home", "photos", "guests", "travel", "album", "feedback"];
 const goLink = (tripId, to) =>
   `/?trip=${encodeURIComponent(String(tripId))}${to ? `&to=${to}` : ""}`;
 function parseGo(href) {
@@ -1333,6 +1335,32 @@ const T = {
   bkSoonPush: { uk: "Щойно запис відкриється, прийде сповіщення.", en: "You'll get a notification as soon as sign-up opens.", de: "Sobald die Anmeldung öffnet, kommt eine Benachrichtigung.", ru: "Как только запись откроется, придёт уведомление." },
   bkSoonPushOff: { uk: "Увімкніть сповіщення на головному екрані — повідомимо, щойно запис відкриється.", en: "Turn on notifications on the home screen — we'll let you know when sign-up opens.", de: "Aktivieren Sie die Benachrichtigungen auf dem Startbildschirm — wir melden uns, sobald die Anmeldung öffnet.", ru: "Включите уведомления на главном экране — сообщим, как только запись откроется." },
   bkSoonErr: { uk: "Запис ще не почався. Спробуйте, коли він відкриється.", en: "Sign-up hasn't opened yet. Please try again once it opens.", de: "Die Anmeldung hat noch nicht begonnen. Bitte versuchen Sie es, sobald sie öffnet.", ru: "Запись ещё не началась. Попробуйте, когда она откроется." },
+  // v168: черга очікування
+  wlJoin: { uk: "Стати в чергу", en: "Join the waiting list", de: "Auf die Warteliste", ru: "Встать в очередь" },
+  wlFullNote: { uk: "Місць немає. Станьте в чергу — якщо хтось скасує запис, вас запишуть автоматично й надішлють сповіщення.", en: "No spots left. Join the waiting list — if someone cancels, you'll be signed up automatically and notified.", de: "Keine Plätze frei. Setzen Sie sich auf die Warteliste — sagt jemand ab, werden Sie automatisch angemeldet und benachrichtigt.", ru: "Мест нет. Встаньте в очередь — если кто-то отменит запись, вас запишут автоматически и пришлют уведомление." },
+  wlFormTitle: { uk: "Дані для черги", en: "Your details for the waiting list", de: "Ihre Angaben für die Warteliste", ru: "Данные для очереди" },
+  wlConfirm: { uk: "Стати в чергу", en: "Join the list", de: "Auf die Warteliste", ru: "Встать в очередь" },
+  wlIn: { uk: "Ви в черзі: {n}-й", en: "You're #{n} on the waiting list", de: "Sie sind Nr. {n} auf der Warteliste", ru: "Вы в очереди: {n}-й" },
+  wlOfTotal: { uk: "Усього в черзі: {t}", en: "{t} waiting in total", de: "Insgesamt {t} auf der Liste", ru: "Всего в очереди: {t}" },
+  wlNote: { uk: "Щойно звільниться місце, вас запишуть автоматично — прийде сповіщення.", en: "As soon as a spot opens up, you'll be signed up automatically and get a notification.", de: "Sobald ein Platz frei wird, werden Sie automatisch angemeldet und benachrichtigt.", ru: "Как только освободится место, вас запишут автоматически — придёт уведомление." },
+  wlPushOff: { uk: "Увімкніть сповіщення на головному екрані, щоб не пропустити.", en: "Turn on notifications on the home screen so you don't miss it.", de: "Aktivieren Sie die Benachrichtigungen auf dem Startbildschirm, damit Sie nichts verpassen.", ru: "Включите уведомления на главном экране, чтобы не пропустить." },
+  wlLeave: { uk: "Вийти з черги", en: "Leave the waiting list", de: "Warteliste verlassen", ru: "Выйти из очереди" },
+  wlLeaveAsk: { uk: "Вийти з черги? Ваше місце займе наступний.", en: "Leave the waiting list? The next person will take your place.", de: "Warteliste verlassen? Die nächste Person rückt nach.", ru: "Выйти из очереди? Ваше место займёт следующий." },
+  wlFree: { uk: "Місце вже звільнилось — запишіться звичайно.", en: "A spot is free now — just sign up.", de: "Ein Platz ist frei — melden Sie sich einfach an.", ru: "Место уже освободилось — запишитесь как обычно." },
+  wlBooked: { uk: "Вас записано з черги!", en: "You've been signed up from the waiting list!", de: "Sie wurden von der Warteliste angemeldet!", ru: "Вас записали из очереди!" },
+  wlFailed: { uk: "Не вдалося — спробуйте ще раз.", en: "That didn't work — please try again.", de: "Das hat nicht geklappt — bitte versuchen Sie es noch einmal.", ru: "Не удалось — попробуйте ещё раз." },
+  // v168: відгук після поїздки
+  fbTitle: { uk: "Як вам поїздка?", en: "How was the trip?", de: "Wie war der Ausflug?", ru: "Как вам поездка?" },
+  fbAsk: { uk: "Поставте оцінку й напишіть пару слів — так наступні поїздки стануть ще кращими.", en: "Give it a rating and a few words — it helps make the next trips even better.", de: "Geben Sie eine Bewertung und ein paar Worte ab — so werden die nächsten Ausflüge noch besser.", ru: "Поставьте оценку и напишите пару слов — так следующие поездки станут ещё лучше." },
+  fbPlaceholder: { uk: "Що сподобалось? Що покращити? (необов'язково)", en: "What did you like? What could be better? (optional)", de: "Was hat Ihnen gefallen? Was können wir besser machen? (optional)", ru: "Что понравилось? Что улучшить? (необязательно)" },
+  fbPublic: { uk: "Можна показати мій відгук з іменем на сайті й у рекламі Tropa Club", en: "My review may be shown with my name on the Tropa Club website and in ads", de: "Meine Bewertung darf mit Namen auf der Website und in der Werbung von Tropa Club erscheinen", ru: "Можно показать мой отзыв с именем на сайте и в рекламе Tropa Club" },
+  fbSend: { uk: "Надіслати відгук", en: "Send review", de: "Bewertung senden", ru: "Отправить отзыв" },
+  fbSending: { uk: "Надсилаю…", en: "Sending…", de: "Wird gesendet…", ru: "Отправляю…" },
+  fbThanks: { uk: "Дякуємо за відгук!", en: "Thanks for your review!", de: "Danke für Ihre Bewertung!", ru: "Спасибо за отзыв!" },
+  fbEdit: { uk: "Змінити відгук", en: "Edit review", de: "Bewertung ändern", ru: "Изменить отзыв" },
+  fbNeedRating: { uk: "Поставте оцінку — від 1 до 5 зірок.", en: "Please choose a rating from 1 to 5 stars.", de: "Bitte wählen Sie 1 bis 5 Sterne.", ru: "Поставьте оценку — от 1 до 5 звёзд." },
+  fbFailed: { uk: "Не вдалося надіслати — спробуйте ще раз.", en: "Couldn't send — please try again.", de: "Senden fehlgeschlagen — bitte noch einmal versuchen.", ru: "Не удалось отправить — попробуйте ещё раз." },
+  fbRate: { uk: "Оцінка {n} з 5", en: "Rating {n} of 5", de: "Bewertung {n} von 5", ru: "Оценка {n} из 5" },
   stRecruiting: { uk: "Набір у групу", en: "Recruiting", de: "Anmeldung offen", ru: "Набор в группу" },
   stClosed: { uk: "Набір закрито", en: "Registration closed", de: "Anmeldung geschlossen", ru: "Набор закрыт" },
   stOngoing: { uk: "Триває", en: "Ongoing", de: "Läuft", ru: "Идёт" },
@@ -6623,6 +6651,13 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
   // Пошук власного запису для тих, хто записався до появи ключів.
   const [fName, setFName] = useState("");
   const [fContact, setFContact] = useState("");
+  // v168: черга очікування. wl — відповідь сервера { on, entry, booked };
+  // wlOpen — форма «Стати в чергу» (ті самі поля, що й для запису);
+  // queueBlocked — сервер не прийняв запис, бо перед людиною черга.
+  const [wl, setWl] = useState(null);
+  const [wlOpen, setWlOpen] = useState(false);
+  const [wlNote, setWlNote] = useState("");
+  const [queueBlocked, setQueueBlocked] = useState(false);
 
   const spots = Number(trip.spots) || 0;
   const left = Math.max(0, spots - taken);
@@ -6632,6 +6667,8 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
   // v166: запис ще не почався (до понеділка 18:00 за два тижні) — лише
   // примітка з датою й неактивна кнопка, без дедлайну й списку учасників.
   const soon = autoStatus(trip) === "soon";
+  // v168: «місць немає» — і коли сервер відмовив через чергу.
+  const fullish = (full || queueBlocked) && !soon;
   // Чи прийде рішення організатора сповіщенням: true — так, false — можна
   // ввімкнути, null — на цьому пристрої не вийде (вкладка Safari на
   // iPhone) або ще не відомо. Тоді підказки немає.
@@ -6654,6 +6691,32 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
       })
       .catch(() => {});
   }, [trip.id]);
+
+  // v168: черга. Питаємо сервер, коли місць немає або з цього пристрою вже
+  // ставали в чергу: людину могли записати з черги — тоді застосунок
+  // отримує ключі запису й показує її запис як звичайний.
+  const wlWanted = !isAdmin && !mine && !soon && !closed && (fullish || wlFlagged(trip.id));
+  useEffect(() => {
+    if (!wlWanted) return undefined;
+    const c = tgLoad();
+    if (!c) return undefined;
+    let gone = false;
+    tgApi({ action: "wl_me", token: c.token, tripId: trip.id }).then((r) => {
+      if (gone || r.status !== 200 || !r.j || r.j.ok !== true) return;
+      if (r.j.booked && r.j.booked.id && r.j.booked.token) {
+        const b = r.j.booked;
+        const rec = { id: b.id, token: b.token, status: b.status || "pending", name: b.name || "", contact: b.contact || "", people: Number(b.people) || 1, showName: b.showName !== false };
+        rememberBooking(trip.id, rec); setMine(rec); wlFlag(trip.id, false); setWl(null); setWlOpen(false);
+        setWlNote(t("wlBooked"));
+        linkBookingPush(trip.id, rec).catch(() => {});
+        if (onBooked) onBooked();
+        return;
+      }
+      setWl(r.j);
+      if (!r.j.entry) wlFlag(trip.id, false);
+    });
+    return () => { gone = true; };
+  }, [trip.id, wlWanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadGuests = () => {
     if (!sbConfigured()) return;
@@ -6744,9 +6807,36 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
       setDone(true); setOpen(false);
       if (onBooked) onBooked();
     } catch (e) {
-      setErr(t(bookErrorKey(e)));
+      const k = bookErrorKey(e);
+      setErr(t(k));
+      // v168: місць немає (або перед людиною черга) — пропонуємо чергу.
+      if (k === "bkNoSpots") { setQueueBlocked(true); setOpen(false); if (onBooked) onBooked(); }
     } finally { setBusy(false); }
   };
+  // v168: стати в чергу / вийти з черги (сервер упізнає людину за входом через Telegram).
+  const wlSubmit = async () => {
+    if (name.trim() === "") { setErr(t("bkFillFields")); return; }
+    const c = tgLoad();
+    if (!c) { setErr(t("wlFailed")); return; }
+    setBusy(true); setErr("");
+    const r = await tgApi({ action: "wl_join", token: c.token, tripId: trip.id, name: name.trim(), contact: contact.trim(), people, showName, lang: CURRENT_LANG });
+    setBusy(false);
+    if (r.status === 200 && r.j && r.j.entry) { setWl(r.j); wlFlag(trip.id, true); setWlOpen(false); return; }
+    if (r.j && r.j.code === "free") { setWlOpen(false); setQueueBlocked(false); setErr(t("wlFree")); if (onBooked) onBooked(); return; }
+    if (r.j && (r.j.code === "closed" || r.j.code === "soon")) { setErr(t("bkClosed")); return; }
+    setErr(t("wlFailed"));
+  };
+  const wlLeave = async () => {
+    if (!window.confirm(t("wlLeaveAsk"))) return;
+    const c = tgLoad();
+    if (!c) return;
+    setBusy(true); setErr("");
+    const r = await tgApi({ action: "wl_leave", token: c.token, tripId: trip.id });
+    setBusy(false);
+    if (r.status === 200 && r.j && r.j.ok) { setWl(r.j); wlFlag(trip.id, false); }
+    else setErr(t("wlFailed"));
+  };
+  const inQueue = Boolean(wl && wl.on && wl.entry);
 
   const box = (bg, color, icon, text) => (
     <div style={{ background: bg, borderRadius: 11, padding: "10px 12px", display: "flex", gap: 9, alignItems: "flex-start", marginBottom: 11 }}>
@@ -6818,7 +6908,7 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
             )}
           </div>
           <div style={{ fontSize: 15.5, fontWeight: 700, color: C.ink }}>
-            {mine.name}{Number(mine.people) > 1 ? ` · ${mine.people} ${t("bkPersons")}` : ""}
+            {mine.name}{Number(mine.people) > 1 ? ` · ${personsText(mine.people)}` : ""}
           </div>
           {mine.contact && mine.contact.trim() !== "" && (
             <div style={{ fontSize: 14, color: C.muted, marginTop: 2 }}>{mine.contact}</div>
@@ -6854,13 +6944,46 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
       )}
 
       {!mine && closed && box(C.raspSoft, C.rasp, <Info size={15} />, t("bkClosed") + " " + t("bkAskOrganizer"))}
-      {!mine && !closed && full && box(C.raspSoft, C.rasp, <Info size={15} />, t("bkNoSpots") + " " + t("bkAskOrganizer"))}
+      {wlNote !== "" && box(C.greenSoft, C.greenDark, <Check size={15} />, wlNote)}
+      {/* v168: черга очікування. */}
+      {!mine && !closed && !soon && inQueue && (
+        <div data-wl="in" style={{ border: `1.5px solid ${C.yellow}`, background: C.yellowSoft, borderRadius: 13, padding: 13, marginBottom: 11 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <Hourglass size={17} style={{ color: C.yellowInk, flexShrink: 0 }} />
+            <span data-wl="pos" style={{ fontSize: 15.5, fontWeight: 800, color: C.yellowInk, flex: 1 }}>{t("wlIn").replace("{n}", String(wl.entry.position))}</span>
+          </div>
+          {Number(wl.entry.total) > 1 && <div style={{ fontSize: 13, color: C.yellowInk, marginBottom: 6 }}>{t("wlOfTotal").replace("{t}", String(wl.entry.total))}</div>}
+          <div style={{ fontSize: 14, color: C.yellowInk, lineHeight: 1.5 }}>
+            {t("wlNote")}
+            {pushOn === false && <b style={{ display: "block", marginTop: 4 }}>{t("wlPushOff")}</b>}
+          </div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: C.ink, marginTop: 8 }}>{wl.entry.name}{Number(wl.entry.people) > 1 ? ` · ${personsText(wl.entry.people)}` : ""}</div>
+          <button data-wl="leave" onClick={wlLeave} disabled={busy}
+            style={{ width: "100%", marginTop: 11, border: `1px solid ${C.rasp}`, background: "transparent", color: C.rasp, borderRadius: 10, padding: "10px", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+            {t("wlLeave")}
+          </button>
+          {err !== "" && !open && !wlOpen && <p style={{ fontSize: 14, color: C.rasp, margin: "9px 0 0" }}>{err}</p>}
+        </div>
+      )}
+      {!mine && !closed && fullish && !inQueue && !wlOpen && (wl && wl.on ? (
+        <div data-wl="offer" style={{ background: C.raspSoft, borderRadius: 13, padding: "12px 13px", marginBottom: 11 }}>
+          <div style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
+            <Info size={16} style={{ color: C.rasp, flexShrink: 0, marginTop: 2 }} />
+            <span style={{ fontSize: 14.5, color: C.rasp, lineHeight: 1.5, fontWeight: 600 }}>{t("wlFullNote")}</span>
+          </div>
+          <button data-wl="join" onClick={() => { setWlOpen(true); setOpen(false); setErr(""); }}
+            style={{ width: "100%", marginTop: 11, border: "none", background: C.green, color: "#fff", borderRadius: 12, padding: "13px", fontSize: 15.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+            <Hourglass size={16} /> {t("wlJoin")}
+          </button>
+          {err !== "" && <p style={{ fontSize: 14, color: C.rasp, margin: "9px 0 0" }}>{err}</p>}
+        </div>
+      ) : box(C.raspSoft, C.rasp, <Info size={15} />, t("bkNoSpots") + " " + t("bkAskOrganizer")))}
 
       {/* «Ви вже записані? Знайти свій запис» прибрано повністю: пошук
           чужого запису за іменем був єдиним місцем, де сторонній міг
           дотягнутися до чужої заявки, і потреби в ньому немає. */}
 
-      {!mine && !closed && !full && !open && (soon ? (
+      {!mine && !closed && !fullish && !inQueue && !open && !wlOpen && (soon ? (
         <button data-bk="join" type="button" disabled aria-disabled="true"
           style={{ width: "100%", border: "none", background: "#dcd6c6", color: "#8f8a7d", borderRadius: 12, padding: "13px", fontSize: 15.5, fontWeight: 700, cursor: "not-allowed", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
           <Lock size={16} /> {t("bkJoin")}
@@ -6872,8 +6995,9 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
         </button>
       ))}
 
-      {open && (
-        <div>
+      {(open || wlOpen) && (
+        <div data-bk-form={wlOpen ? "wl" : "book"}>
+          {wlOpen && <div style={{ fontSize: 15, fontWeight: 800, color: C.ink, marginBottom: 9 }}>{t("wlFormTitle")}</div>}
           <div style={{ fontSize: 12.5, color: C.muted, fontWeight: 700, marginBottom: 4 }}>{t("bkName")}</div>
           <input value={name} onChange={(e) => { setName(e.target.value); setErr(""); }}
             style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${C.line}`, borderRadius: 10, padding: "11px", fontSize: 15.5, fontFamily: "inherit", background: "#fff", color: C.ink, marginBottom: 10 }} />
@@ -6886,8 +7010,8 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
           <div style={{ fontSize: 12.5, color: C.muted, fontWeight: 700, marginBottom: 4 }}>{t("bkPeople")}</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 6, marginBottom: 11 }}>
             {[1, 2, 3, 4, 5, 6].map((n) => (
-              <button key={n} onClick={() => setPeople(n)} disabled={spots > 0 && n > left + (editing ? (Number(mine.people) || 0) : 0)}
-                style={{ flex: 1, border: `1px solid ${people === n ? C.green : C.line}`, background: people === n ? C.green : "#fff", color: people === n ? "#fff" : (spots > 0 && n > left ? C.faint : C.muted), borderRadius: 10, padding: "10px 0", fontSize: 15.5, fontWeight: 700, cursor: spots > 0 && n > left ? "default" : "pointer", fontFamily: "inherit" }}>{n}</button>
+              <button key={n} onClick={() => setPeople(n)} disabled={!wlOpen && spots > 0 && n > left + (editing ? (Number(mine.people) || 0) : 0)}
+                style={{ flex: 1, border: `1px solid ${people === n ? C.green : C.line}`, background: people === n ? C.green : "#fff", color: people === n ? "#fff" : (!wlOpen && spots > 0 && n > left ? C.faint : C.muted), borderRadius: 10, padding: "10px 0", fontSize: 15.5, fontWeight: 700, cursor: !wlOpen && spots > 0 && n > left ? "default" : "pointer", fontFamily: "inherit" }}>{n}</button>
             ))}
           </div>
           <button onClick={() => setShowName(!showName)}
@@ -6900,15 +7024,15 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
           <p style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "0 0 12px" }}>{t("bkPrivacy")}</p>
           {err !== "" && <p style={{ fontSize: 14, color: C.rasp, margin: "0 0 10px", lineHeight: 1.45 }}>{err}</p>}
           <div style={{ display: "flex", gap: 8 }}>
-            {editing && (
-              <button onClick={() => { setEditing(false); setOpen(false); setErr(""); }}
+            {(editing || wlOpen) && (
+              <button onClick={() => { setEditing(false); setOpen(false); setWlOpen(false); setErr(""); }}
                 style={{ border: `1px solid ${C.line}`, background: "#fff", color: C.muted, borderRadius: 12, padding: "13px 16px", fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}>
                 {t("bkCancelEdit")}
               </button>
             )}
-            <button onClick={editing ? saveEdit : submit} disabled={busy}
+            <button data-bk-submit={wlOpen ? "wl" : "book"} onClick={wlOpen ? wlSubmit : editing ? saveEdit : submit} disabled={busy}
               style={{ flex: 1, border: "none", background: busy ? C.pageSoft : C.green, color: "#fff", borderRadius: 12, padding: "13px", fontSize: 15.5, fontWeight: 700, cursor: busy ? "default" : "pointer", fontFamily: "inherit" }}>
-              {busy ? t("bkSending") : (editing ? t("bkSave") : t("bkConfirm"))}
+              {busy ? t("bkSending") : (wlOpen ? t("wlConfirm") : editing ? t("bkSave") : t("bkConfirm"))}
             </button>
           </div>
         </div>
@@ -7261,8 +7385,9 @@ function timeChangeMsgs(trip) {
 
 // Вибір причини й кнопка розсилки. Показується лише коли поїздку
 // перенесено або скасовано.
-function SituationPush({ trip, kind, pin }) {
-  const [reason, setReason] = useState("");
+function SituationPush({ trip, kind, pin, initialReason }) {
+  // v168: «Скасувати» з картки «Мало учасників» — причину обрано наперед.
+  const [reason, setReason] = useState(initialReason || "");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
 
@@ -7283,7 +7408,7 @@ function SituationPush({ trip, kind, pin }) {
   const preview = reason !== "" ? situationMsgs(kind, trip, reason, trip.postponedTo).uk : null;
 
   return (
-    <div style={{ border: `1.5px solid ${C.rasp}`, background: C.raspSoft, borderRadius: 12, padding: 12, marginBottom: 10 }}>
+    <div data-sit="box" style={{ border: `1.5px solid ${C.rasp}`, background: C.raspSoft, borderRadius: 12, padding: 12, marginBottom: 10 }}>
       <div style={{ fontSize: 13.5, fontWeight: 800, color: C.rasp, marginBottom: 8 }}>
         Причина {kind === "postponed" ? "перенесення" : "скасування"}
       </div>
@@ -8117,7 +8242,7 @@ function aiErrorText(r) {
 }
 const aiCost = (usd) => (typeof usd !== "number" ? "" : usd < 0.01 ? "менше 1 цента" : `~${(usd * 100).toFixed(1).replace(".", ",")} цента`);
 
-function TelegramAnnounce({ trip, pin, taken }) {
+function TelegramAnnounce({ trip, pin, taken, auto, onPatchTrip, reloadAuto }) {
   const [open, setOpen] = useState(false);
   const [intro, setIntro] = useState(null);   // перший абзац від Claude; null — з опису
   const [text, setText] = useState("");
@@ -8127,6 +8252,9 @@ function TelegramAnnounce({ trip, pin, taken }) {
   const [copied, setCopied] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const [style, setStyle] = useState(() => { try { return localStorage.getItem(ANN_STYLE_KEY) || ""; } catch { return ""; } });
+  // v168: публікація ботом у групі (стан кнопок і відповідь сервера).
+  const [botBusy, setBotBusy] = useState("");
+  const [botMsg, setBotMsg] = useState(null);
   const built = buildAnnouncement(trip, { intro, taken });
   // Поїздка змінилась (місця, поля) — текст складається заново, якщо
   // організатор його ще не правив руками.
@@ -8149,6 +8277,48 @@ function TelegramAnnounce({ trip, pin, taken }) {
   if (bookingNotYet(trip)) notes.push(`Запис у застосунку відкриється в понеділок, ${bookingOpenLabel(trip)} о 18:00 — до того кнопка «Записатися» неактивна. Варто сказати про це в оголошенні.`);
   if (spots > 0 && (Number(taken) || 0) >= spots) notes.push("Вільних місць уже немає.");
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  // v168: текст для бота — збережений у поїздці (tgPost). Годинник публікує
+  // його в гілці анонсів у понеділок о 18:00, «Опублікувати зараз» — одразу.
+  const saved = trip.tgPost && typeof trip.tgPost === "object" && typeof trip.tgPost.text === "string" && trip.tgPost.text.trim() ? trip.tgPost : null;
+  const aOk = Boolean(auto && !auto.failed && auto.cfg);
+  const acfg = aOk ? auto.cfg : null;
+  const post = aOk && auto.posts ? auto.posts[trip.id] : null;
+  const postLink = tgMsgLink(auto, post);
+  const annReady = Boolean(acfg && acfg.annOn && acfg.annTopic);
+  const when = botPostWhen(trip);
+  const fieldText = String(text || "").trim();
+  const savePost = (txt) => (onPatchTrip ? onPatchTrip({ tgPost: { text: txt, base: built, at: new Date().toISOString() } }) : Promise.resolve(false));
+  const saveForBot = async () => {
+    setBotBusy("save"); setBotMsg(null);
+    const okSave = await savePost(fieldText);
+    setBotBusy("");
+    setBotMsg(okSave === false ? { ok: false, text: "Не збереглося — спробуй ще раз." }
+      : { ok: true, text: annReady ? (when.can ? `Збережено. Бот опублікує текст ${when.text}.` : `Збережено. Сам бот не опублікує: ${when.text}.`) : "Збережено. Щоб бот публікував сам, увімкни «Анонс у групі» й вкажи гілку в «Автоматизаціях» на головному екрані." });
+  };
+  const dropForBot = async () => {
+    if (!window.confirm("Прибрати текст для бота? Тоді бот цей анонс сам не опублікує.")) return;
+    setBotBusy("drop");
+    const okDrop = onPatchTrip ? await onPatchTrip({ tgPost: null }) : false;
+    setBotBusy("");
+    setBotMsg(okDrop === false ? { ok: false, text: "Не вдалося — спробуй ще раз." } : { ok: true, text: "Текст для бота прибрано." });
+  };
+  const postNow = async (again) => {
+    if (!again && !window.confirm("Опублікувати анонс у групі зараз?\n\nБот надішле текст із поля в гілку анонсів — з кнопкою «Записатися».")) return;
+    setBotBusy("post"); setBotMsg(null);
+    // Текст у полі новіший за збережений — спершу зберігаємо: сервер бере текст із поїздки.
+    if (!saved || saved.text !== fieldText) {
+      const okSave = await savePost(fieldText);
+      if (okSave === false) { setBotBusy(""); setBotMsg({ ok: false, text: "Не збереглося — спробуй ще раз." }); return; }
+    }
+    const r = await autoApi(pin, "post_now", { tripId: trip.id, again: Boolean(again) }, 25000);
+    setBotBusy("");
+    if (r.status === 409 && r.j && r.j.code === "again") {
+      if (window.confirm(`Анонс цієї поїздки вже публікувався${r.j.post && r.j.post.at ? ` ${tgWhen(r.j.post.at)}` : ""}. Опублікувати ще раз?`)) postNow(true);
+      return;
+    }
+    if (r.status === 200 && r.j && r.j.ok) { setBotMsg({ ok: true, text: "Опубліковано в групі.", link: r.j.link || "" }); if (reloadAuto) reloadAuto(); return; }
+    setBotMsg({ ok: false, text: `Не опубліковано: ${(r.j && (r.j.why || r.j.error)) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` });
+  };
 
   const copy = async () => {
     const ok = await copyText(text);
@@ -8199,8 +8369,14 @@ function TelegramAnnounce({ trip, pin, taken }) {
       {notes.map((n) => (
         <div key={n} style={{ background: C.yellowSoft, color: C.yellowInk, borderRadius: 10, padding: "8px 11px", marginBottom: 8, fontSize: 13.5, lineHeight: 1.45, fontWeight: 600 }}>{n}</div>
       ))}
+      {!open && aOk && (saved || post) && (
+        <p data-ann="bot-brief" style={{ margin: "0 0 8px", fontSize: 13.5, color: C.greenDark, fontWeight: 700, lineHeight: 1.45, display: "flex", gap: 7, alignItems: "flex-start" }}>
+          <Bot size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+          <span>{post ? `Анонс опубліковано в групі ${tgWhen(post.at)}.` : annReady && when.can ? `Текст для бота збережено — бот опублікує ${when.text}.` : "Текст для бота збережено."}</span>
+        </p>
+      )}
       {!open ? (
-        <button data-ann="open" onClick={() => { lastBuilt.current = built; setText(built); setOpen(true); }} style={{ ...btn, width: "100%", border: "none", background: C.green, color: "#fff" }}>
+        <button data-ann="open" onClick={() => { lastBuilt.current = built; setText(saved ? saved.text : built); setOpen(true); }} style={{ ...btn, width: "100%", border: "none", background: C.green, color: "#fff" }}>
           <Megaphone size={15} /> Скласти оголошення
         </button>
       ) : (
@@ -8220,6 +8396,54 @@ function TelegramAnnounce({ trip, pin, taken }) {
           <p style={{ fontSize: 12.5, color: C.muted, margin: "7px 0 0", lineHeight: 1.45 }}>
             {canShare ? "«Поділитися» відкриє вибір застосунку — обери Telegram і групу." : "Скопіюй і встав у Telegram-групу."} Правки в цьому полі не змінюють саму поїздку.
           </p>
+          {aOk && (
+            <div data-ann="bot" style={{ marginTop: 12, border: `1.5px solid ${C.greenLine}`, background: C.greenTile, borderRadius: 12, padding: "11px 12px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 5 }}>
+                <Bot size={16} style={{ color: C.greenDark, flexShrink: 0 }} />
+                <b style={{ fontSize: 14.5, color: C.ink }}>Публікація ботом у групі</b>
+              </div>
+              {post && (
+                <p data-ann="bot-posted" style={{ margin: "0 0 5px", fontSize: 13.5, color: C.greenDark, fontWeight: 700, lineHeight: 1.45 }}>
+                  ✓ Опубліковано в групі {tgWhen(post.at)}{postLink ? <> · <a href={postLink} target="_blank" rel="noreferrer" style={{ color: C.greenDark }}>Відкрити</a></> : null}
+                </p>
+              )}
+              <p data-ann="bot-state" style={{ margin: 0, fontSize: 13, color: C.inkSoft, lineHeight: 1.5 }}>
+                {saved
+                  ? (annReady
+                    ? (when.can ? `Текст збережено ${tgWhen(saved.at)}. Бот опублікує його ${when.text}.` : `Текст збережено ${tgWhen(saved.at)}. Сам бот його не опублікує: ${when.text}.`)
+                    : `Текст збережено ${tgWhen(saved.at)}. Автопублікацію вимкнено або гілку не вказано — «Автоматизації» на головному екрані.`)
+                  : (annReady
+                    ? `Збережи текст — і бот сам опублікує його в гілці анонсів ${when.can ? when.text : "(або натисни «Опублікувати зараз»)"}.`
+                    : "Щоб бот публікував анонси сам, увімкни «Анонс у групі» й вкажи гілку в «Автоматизаціях» на головному екрані.")}
+              </p>
+              {saved && saved.text !== fieldText && (
+                <p data-ann="bot-diff" style={{ margin: "7px 0 0", fontSize: 13, color: C.yellowInk, background: C.yellowSoft, borderRadius: 8, padding: "6px 9px", lineHeight: 1.45, fontWeight: 600 }}>Текст у полі відрізняється від збереженого для бота.</p>
+              )}
+              {saved && saved.base && saved.base !== built && saved.text === fieldText && (
+                <p data-ann="bot-stale" style={{ margin: "7px 0 0", fontSize: 13, color: C.yellowInk, background: C.yellowSoft, borderRadius: 8, padding: "6px 9px", lineHeight: 1.45, fontWeight: 600 }}>Поїздка змінилась після збереження тексту — перевір його й збережи знову («Скласти заново з полів» підставить нові дані).</p>
+              )}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 9 }}>
+                {(!saved || saved.text !== fieldText) && (
+                  <button data-ann="bot-save" onClick={saveForBot} disabled={Boolean(botBusy) || !fieldText}
+                    style={{ ...btn, flex: "1 1 150px", border: "none", background: C.green, color: "#fff", padding: "10px", opacity: botBusy || !fieldText ? 0.7 : 1 }}>
+                    {botBusy === "save" ? <Loader2 size={15} /> : <Bot size={15} />} {saved ? "Зберегти зміни для бота" : "Зберегти для бота"}
+                  </button>
+                )}
+                {acfg && acfg.annTopic > 0 && (
+                  <button data-ann="bot-post" onClick={() => postNow(false)} disabled={Boolean(botBusy) || !fieldText}
+                    style={{ ...btn, flex: "1 1 150px", border: `1.5px solid ${C.green}`, background: "#fff", color: C.greenDark, padding: "10px", opacity: botBusy || !fieldText ? 0.7 : 1 }}>
+                    {botBusy === "post" ? <Loader2 size={15} /> : <Send size={15} />} Опублікувати зараз
+                  </button>
+                )}
+              </div>
+              {saved && <button data-ann="bot-drop" onClick={dropForBot} disabled={Boolean(botBusy)} style={{ ...link, marginTop: 9, color: C.rasp }}>Прибрати текст для бота</button>}
+              {botMsg && (
+                <p data-ann={botMsg.ok ? "bot-ok" : "bot-err"} style={{ margin: "8px 0 0", fontSize: 13.5, lineHeight: 1.5, fontWeight: 600, color: botMsg.ok ? C.greenDark : C.rasp }}>
+                  {botMsg.text}{botMsg.link ? <> <a href={botMsg.link} target="_blank" rel="noreferrer" style={{ color: C.greenDark }}>Відкрити в Telegram</a></> : null}
+                </p>
+              )}
+            </div>
+          )}
           <button data-ann="claude" onClick={askClaude} disabled={busy}
             style={{ ...btn, width: "100%", marginTop: 12, border: `1.5px solid ${C.green}`, background: busy ? C.greenSoft : "#fff", color: C.greenDark, cursor: busy ? "default" : "pointer" }}>
             {busy ? <Loader2 size={15} /> : <Sparkles size={15} />}
@@ -8256,6 +8480,477 @@ function TelegramAnnounce({ trip, pin, taken }) {
   );
 }
 
+// ── Автоматизації (v168) ─────────────────────────────────────────────
+// Логіка — на сервері (api/auto.js через api/tg.js, дія «auto» з PIN):
+// бот публікує анонси й розклад у групі, черга очікування, мінімум
+// учасників, тижневий звіт, відгуки, резервна копія. Тут — лише кнопки
+// організатора, черга й відгук учасника.
+const autoApi = (pin, op, extra, ms) => tgApi({ action: "auto", op, pin, ...(extra || {}) }, ms || 15000);
+// Поїздки, у чергу на які стали з цього пристрою: щоб, відкривши поїздку,
+// дізнатися, чи вже записали з черги (навіть коли місця знову є).
+const WL_KEY = "tc-wl";
+function wlFlags() { try { const v = JSON.parse(lsGet(WL_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
+const wlFlagged = (tripId) => wlFlags().includes(String(tripId));
+function wlFlag(tripId, on) {
+  const id = String(tripId);
+  const next = wlFlags().filter((x) => x !== id);
+  if (on) next.push(id);
+  lsSet(WL_KEY, next.length ? JSON.stringify(next.slice(-30)) : null);
+}
+// «2 особи», «5 осіб» (v168): правильне закінчення (раніше завжди «осіб»).
+function personsText(n) {
+  const k = Number(n) || 1;
+  const few = k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 12 || k % 100 > 14);
+  if (CURRENT_LANG === "uk") return `${k} ${k === 1 ? "особа" : few ? "особи" : "осіб"}`;
+  if (CURRENT_LANG === "ru") return `${k} ${few ? "человека" : "человек"}`;
+  return `${k} ${t("bkPersons")}`;
+}
+// Дата для людей: «28.12».
+const dm = (iso) => { const m = String(iso || "").match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${m[2]}.${m[1]}` : ""; };
+const isoPlus = (iso, n) => { const d = new Date(`${String(iso).slice(0, 10)}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const daysTo = (iso) => {
+  const s = String(iso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  return Math.round((new Date(`${s}T12:00:00Z`) - new Date(`${berlinNow().date}T12:00:00Z`)) / 86400000);
+};
+// Коли бот опублікує збережений анонс: годинник публікує в понеділок о
+// 18:00 (день відкриття запису; минув — найближчого понеділка, поки поїздка
+// попереду). Те саме правило, що openDueAt у api/push-cron.js.
+function botPostWhen(trip) {
+  const date = String((trip && trip.date) || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { can: false, text: "у поїздки немає дати" };
+  if (bookingNotYet(trip)) return { can: true, text: `у понеділок, ${dm(bookingOpenDay(trip))} о 18:00 — разом зі сповіщенням «Відкрито запис»` };
+  const now = berlinNow();
+  if (now.date >= date) return { can: false, text: "поїздка вже сьогодні чи минула" };
+  const dow = new Date(`${now.date}T12:00:00Z`).getUTCDay();
+  if (dow === 1 && now.min >= 18 * 60) return { can: true, text: "протягом кількох хвилин (сьогодні понеділок, запис уже відкрито)" };
+  const mon = isoPlus(now.date, (8 - dow) % 7 || 7);
+  if (dow === 1 && now.min < 18 * 60) return { can: true, text: "сьогодні о 18:00" };
+  if (mon < date) return { can: true, text: `у понеділок, ${dm(mon)} о 18:00 (запис уже відкрито)` };
+  return { can: false, text: "наступного понеділка поїздка вже мине — натисни «Опублікувати зараз»" };
+}
+const tgMsgLink = (auto, post) => {
+  const g = String((auto && auto.group) || "");
+  return post && post.msg && /^@[A-Za-z0-9_]{4,}$/.test(g) ? `https://t.me/${g.slice(1)}/${post.thread ? `${post.thread}/` : ""}${post.msg}` : "";
+};
+
+// Перемикач «так / ні».
+function Switch({ on, onChange, disabled, label }) {
+  return (
+    <button type="button" role="switch" aria-checked={Boolean(on)} aria-label={label} disabled={disabled} onClick={() => { if (!disabled) onChange(!on); }}
+      style={{ width: 48, height: 28, borderRadius: 20, border: "none", padding: 3, background: on ? C.green : "#cfc8b6", cursor: disabled ? "default" : "pointer", display: "flex", justifyContent: on ? "flex-end" : "flex-start", flexShrink: 0, opacity: disabled ? 0.6 : 1, transition: "background .15s" }}>
+      <span style={{ width: 22, height: 22, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.25)", display: "block" }} />
+    </button>
+  );
+}
+// Рядок панелі: назва, пояснення, перемикач і (за потреби) подробиці під ним.
+function AutoRow({ k, icon, title, hint, on, onChange, busy, children }) {
+  return (
+    <div data-auto-row={k} style={{ padding: "11px 0", borderBottom: `1px solid ${C.line}` }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        {icon && <span style={{ width: 32, height: 32, borderRadius: 10, background: on ? C.greenSoft : C.line, color: on ? C.greenDark : C.muted, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{icon}</span>}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14.5, fontWeight: 800, color: C.ink, lineHeight: 1.3 }}>{title}</div>
+          {hint && <div style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.45, marginTop: 2 }}>{hint}</div>}
+        </div>
+        {onChange && <Switch on={on} onChange={onChange} disabled={busy} label={title} />}
+      </div>
+      {children}
+    </div>
+  );
+}
+const autoNote = (ok, text, key) => (
+  <p data-auto-note={key} style={{ margin: "8px 0 0", fontSize: 13, lineHeight: 1.5, fontWeight: 600, color: ok ? C.greenDark : ok === false ? C.rasp : C.yellowInk, background: ok === null ? C.yellowSoft : "transparent", borderRadius: 8, padding: ok === null ? "7px 9px" : 0 }}>{text}</p>
+);
+const autoBtn = { border: `1.5px solid ${C.green}`, background: "#fff", color: C.greenDark, borderRadius: 10, padding: "8px 12px", fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 6 };
+
+// Гілка групи: посилання → перевірка ботом → збережено.
+function TopicField({ which, cfg, pin, onCfg, label, hint }) {
+  const thread = which === "ann" ? cfg.annTopic : cfg.schedTopic;
+  const saved = which === "ann" ? cfg.annLink : cfg.schedLink;
+  const [edit, setEdit] = useState(!thread);
+  const [v, setV] = useState(saved || "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const check = async () => {
+    setBusy(true); setMsg(null);
+    const r = await autoApi(pin, "topic", { which, link: v.trim() });
+    setBusy(false);
+    if (r.status !== 200) { setMsg({ ok: false, text: (r.j && r.j.error) || `Сервер відповів ${r.status || "— немає зв'язку"}.` }); return; }
+    if (r.j.ok) { onCfg(r.j.cfg); setEdit(false); setMsg({ ok: true, text: r.j.cleared ? "Гілку прибрано." : "Гілку знайдено — бот може туди писати." }); }
+    else setMsg({ ok: false, text: `Не підійшло: ${r.j.why || "невідомо чому"}.` });
+  };
+  return (
+    <div data-topic={which} style={{ marginTop: 9 }}>
+      <div style={{ fontSize: 12.5, fontWeight: 800, color: C.inkSoft, marginBottom: 5 }}>{label}</div>
+      {!edit && thread ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, background: C.greenSoft, borderRadius: 10, padding: "8px 10px" }}>
+          <Check size={15} style={{ color: C.greenDark, flexShrink: 0 }} />
+          <span data-topic-ok={which} style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: C.greenDark, fontWeight: 700 }}>Гілку вказано (№{thread})</span>
+          <button onClick={() => { setV(saved || ""); setEdit(true); setMsg(null); }} style={{ border: "none", background: "none", color: C.greenDark, fontSize: 13, fontWeight: 800, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>Змінити</button>
+        </div>
+      ) : (
+        <>
+          <div style={{ display: "flex", gap: 6 }}>
+            <input data-topic-input={which} value={v} onChange={(e) => { setV(e.target.value); setMsg(null); }} placeholder="https://t.me/tropa_club/…" inputMode="url" autoCapitalize="off" autoCorrect="off"
+              style={{ flex: 1, minWidth: 0, boxSizing: "border-box", border: `1px solid ${C.line}`, borderRadius: 10, padding: "9px 10px", fontSize: 14.5, fontFamily: "inherit", background: "#fff", color: C.ink }} />
+            <button data-topic-check={which} onClick={check} disabled={busy || !v.trim()} style={{ ...autoBtn, background: C.green, color: "#fff", opacity: busy || !v.trim() ? 0.6 : 1 }}>{busy ? "…" : "Перевірити"}</button>
+          </div>
+          <p style={{ margin: "5px 0 0", fontSize: 12.5, color: C.muted, lineHeight: 1.45 }}>{hint}</p>
+          {thread ? <button onClick={() => { setEdit(false); setMsg(null); }} style={{ border: "none", background: "none", color: C.muted, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", padding: "4px 0 0" }}>Скасувати</button> : null}
+        </>
+      )}
+      {msg && autoNote(msg.ok, msg.text, `topic-${which}`)}
+    </div>
+  );
+}
+
+// Панель «Автоматизації» на головному екрані організатора.
+function AutomationsPanel({ pin, auto, setAuto, reload }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState({});
+  useEffect(() => { if (open) reload(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ready = auto && !auto.failed && auto.cfg;
+  const cfg = ready ? auto.cfg : null;
+  const setCfg = (c) => setAuto((a) => ({ ...(a || {}), cfg: c }));
+  const toggle = async (k, v) => {
+    if (!cfg || busy) return;
+    setBusy(k);
+    setAuto((a) => ({ ...a, cfg: { ...a.cfg, [k]: v } }));
+    const r = await autoApi(pin, "set", { patch: { [k]: v } });
+    setBusy("");
+    if (r.status === 200 && r.j && r.j.ok) { setCfg(r.j.cfg); setMsg((m) => ({ ...m, [k]: null })); }
+    else { setAuto((a) => ({ ...a, cfg: { ...a.cfg, [k]: !v } })); setMsg((m) => ({ ...m, [k]: { ok: false, text: `Не збереглось: ${(r.j && r.j.error) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` } })); }
+  };
+  const run = async (op, key, okText) => {
+    setBusy(key); setMsg((m) => ({ ...m, [key]: null }));
+    const r = await autoApi(pin, op, {}, 40000);
+    setBusy("");
+    const ok = r.status === 200 && r.j && r.j.ok;
+    setMsg((m) => ({ ...m, [key]: { ok, text: ok ? okText(r.j) : `Не вийшло: ${(r.j && (r.j.why || r.j.note || r.j.error)) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` } }));
+    reload();
+  };
+  const botOn = Boolean(cfg && ((cfg.annOn && cfg.annTopic) || (cfg.schedOn && cfg.schedTopic)));
+  const count = cfg ? [botOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn].filter(Boolean).length : 0;
+  const needTopics = Boolean(cfg && !cfg.annTopic && !cfg.schedTopic);
+  const bot = ready ? auto.bot || {} : {};
+  const sched = ready ? auto.sched || {} : {};
+  const backup = ready ? auto.backup || {} : {};
+  const week = ready ? auto.week || {} : {};
+  const noTables = ready && auto.tables && (auto.tables.trip_waitlist === false || auto.tables.trip_feedback === false);
+  const minStep = (d) => { if (cfg) toggle("minPeople", Math.max(1, Math.min(50, (Number(cfg.minPeople) || 3) + d))); };
+  const sec = (title) => <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: 0.6, margin: "14px 0 0" }}>{title}</div>;
+  return (
+    <div data-auto="panel" style={{ marginBottom: 14 }}>
+      <button data-auto="toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.10)", border: "1.5px solid rgba(255,255,255,0.28)", borderRadius: 12, padding: "11px 13px", cursor: "pointer", fontFamily: "inherit", color: "#fff" }}>
+        <Zap size={15} />
+        <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 700 }}>Автоматизації</span>
+        {cfg && (
+          <span data-auto="badge" style={{ fontSize: 11.5, fontWeight: 800, padding: "3px 8px", borderRadius: 20, background: needTopics ? "rgba(255,255,255,0.18)" : C.yellow, color: needTopics ? "#fff" : C.greenDark }}>
+            {needTopics ? "вкажи гілки" : `${count} з 6`}
+          </span>
+        )}
+        <span style={{ display: "flex", transform: open ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
+      </button>
+      {open && (
+        <div className="tc-reveal" style={{ background: C.card, borderRadius: 14, padding: "4px 14px 14px", marginTop: 8 }}>
+          {!auto && <p style={{ margin: "10px 0 0", fontSize: 14, color: C.muted }}>Завантажую…</p>}
+          {auto && auto.failed && <p data-auto="failed" style={{ margin: "10px 0 0", fontSize: 14, color: C.rasp, lineHeight: 1.5 }}>{auto.failed}</p>}
+          {ready && auto.error && autoNote(null, `Налаштування не зберігаються: ${auto.error}.`, "sql")}
+          {ready && noTables && autoNote(null, "Черга й відгуки запрацюють після supabase-v168.sql (Supabase → SQL Editor → New query → вставити файл → Run).", "sql168")}
+          {ready && (
+            <>
+              {sec("Telegram-група")}
+              <div style={{ fontSize: 13, color: C.inkSoft, lineHeight: 1.5, margin: "6px 0 2px" }}>
+                {bot.ok
+                  ? <>Бот <b>@{bot.username}</b>: {bot.admin ? "адміністратор групи" : <b style={{ color: C.rasp }}>не адміністратор — зроби його адміністратором</b>}{bot.admin && !bot.canPin ? <>, <b style={{ color: C.rasp }}>не може закріплювати — дай право «Закріплювати повідомлення»</b></> : ""}.{bot.admin && !bot.canTopics ? <> Якщо гілка анонсів закрита для учасників, дай боту ще право «Керувати гілками» — інакше він туди не напише.</> : ""}</>
+                  : <b style={{ color: C.rasp }}>Бот: {bot.why || "не відповідає"}.</b>}
+              </div>
+              <AutoRow k="ann" icon={<Megaphone size={16} />} title="Анонс у групі в пн о 18:00" on={cfg.annOn} busy={busy === "annOn"} onChange={(v) => toggle("annOn", v)}
+                hint="Разом зі сповіщенням «Відкрито запис» бот публікує текст, збережений у поїздці («Оголошення для Telegram» → «Зберегти для бота»), з кнопкою «Записатися».">
+                <TopicField which="ann" cfg={cfg} pin={pin} onCfg={setCfg} label="Гілка для анонсів" hint="Відкрий гілку «Анонси/звіти/інфо» в Telegram, утримай будь-яке повідомлення в ній → «Копіювати посилання» — і встав сюди." />
+                {msg.annOn && autoNote(msg.annOn.ok, msg.annOn.text, "annOn")}
+              </AutoRow>
+              <AutoRow k="thanks" icon={<Camera size={16} />} title="«Дякуємо + альбом» після поїздки" on={cfg.thanksOn} busy={busy === "thanksOn"} onChange={(v) => toggle("thanksOn", v)}
+                hint="О 20:00 у день поїздки — у ту саму гілку анонсів, з кнопкою «Відкрити альбом».">
+                {msg.thanksOn && autoNote(msg.thanksOn.ok, msg.thanksOn.text, "thanksOn")}
+              </AutoRow>
+              <AutoRow k="sched" icon={<Pin size={16} />} title="Розклад поїздок у групі" on={cfg.schedOn} busy={busy === "schedOn"} onChange={(v) => toggle("schedOn", v)}
+                hint="Одне закріплене повідомлення зі списком найближчих поїздок і станом запису. Бот сам оновлює його, щойно щось змінилось.">
+                <TopicField which="sched" cfg={cfg} pin={pin} onCfg={setCfg} label="Гілка «Календар/розклад»" hint="Відкрий гілку «Календар/розклад», утримай будь-яке повідомлення в ній → «Копіювати посилання» — і встав сюди." />
+                {cfg.schedTopic > 0 && (
+                  <div style={{ marginTop: 8 }}>
+                    {sched.at && <p style={{ margin: "0 0 7px", fontSize: 12.5, color: sched.error ? C.rasp : C.muted, lineHeight: 1.45 }}>
+                      {sched.error ? `Остання спроба ${tgWhen(sched.at)}: ${sched.error}.` : `Оновлено ${tgWhen(sched.at)}${sched.pinned === false ? " · не закріплено" : ""}.`}
+                      {sched.msg && tgMsgLink(auto, { msg: sched.msg, thread: sched.thread }) ? <> <a href={tgMsgLink(auto, { msg: sched.msg, thread: sched.thread })} target="_blank" rel="noreferrer" style={{ color: C.greenDark, fontWeight: 700 }}>Відкрити</a></> : null}
+                    </p>}
+                    <button data-auto="sched-now" onClick={() => run("sched_now", "sched", (j) => `Розклад: ${j.note || "готово"}.`)} disabled={Boolean(busy)} style={autoBtn}>
+                      {busy === "sched" ? <Loader2 size={14} /> : <RefreshCw size={14} />} Оновити зараз
+                    </button>
+                  </div>
+                )}
+                {msg.sched && autoNote(msg.sched.ok, msg.sched.text, "sched")}
+                {msg.schedOn && autoNote(msg.schedOn.ok, msg.schedOn.text, "schedOn")}
+              </AutoRow>
+
+              {sec("Учасники")}
+              <AutoRow k="min" icon={<Users size={16} />} title="Мало учасників — сповіщення вам" on={cfg.minOn} busy={busy === "minOn"} onChange={(v) => toggle("minOn", v)}
+                hint={`За 2 дні до поїздки о ${cfg.minHour}:00: якщо підтверджених менше мінімуму — сповіщення «Скасувати чи залишити?». У поїздці з'явиться картка з кнопками.`}>
+                {cfg.minOn && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                    <span style={{ fontSize: 13.5, color: C.inkSoft, fontWeight: 700 }}>Мінімум:</span>
+                    <button data-auto="min-minus" onClick={() => minStep(-1)} disabled={Boolean(busy) || cfg.minPeople <= 1} style={{ ...autoBtn, padding: "5px 12px" }}>−</button>
+                    <b data-auto="min-value" style={{ fontSize: 16, minWidth: 22, textAlign: "center", color: C.ink }}>{cfg.minPeople}</b>
+                    <button data-auto="min-plus" onClick={() => minStep(1)} disabled={Boolean(busy)} style={{ ...autoBtn, padding: "5px 12px" }}>+</button>
+                    <span style={{ fontSize: 13, color: C.muted }}>{cfg.minPeople === 1 ? "людина" : cfg.minPeople < 5 ? "людини" : "людей"}</span>
+                  </div>
+                )}
+                {(msg.minOn || msg.minPeople) && autoNote(false, (msg.minOn || msg.minPeople).text, "min")}
+              </AutoRow>
+              <AutoRow k="wl" icon={<Hourglass size={16} />} title="Черга очікування" on={cfg.wlOn} busy={busy === "wlOn"} onChange={(v) => toggle("wlOn", v)}
+                hint="Коли місць немає, учасник стає в чергу. Звільнилось місце — перший у черзі записується сам (заявка — вам на підтвердження) і отримує сповіщення.">
+                {msg.wlOn && autoNote(msg.wlOn.ok, msg.wlOn.text, "wlOn")}
+              </AutoRow>
+              <AutoRow k="fb" icon={<Star size={16} />} title="Відгук після поїздки" on={cfg.fbOn} busy={busy === "fbOn"} onChange={(v) => toggle("fbOn", v)}
+                hint="Наступного дня об 11:00 учасники отримують «Як вам поїздка?» — оцінка й кілька слів. Зведення — у поїздці, у «Керування поїздкою».">
+                {msg.fbOn && autoNote(msg.fbOn.ok, msg.fbOn.text, "fbOn")}
+              </AutoRow>
+
+              {sec("Для вас")}
+              <AutoRow k="week" icon={<BarChart3 size={16} />} title="Тижневий звіт" on={cfg.weekOn} busy={busy === "weekOn"} onChange={(v) => toggle("weekOn", v)}
+                hint="Щонеділі о 19:00 — одне сповіщення: поїздки наступного тижня, скільки записалось, хто чекає, які чернетки недороблені.">
+                {week.at && (
+                  <div data-auto="week-last" style={{ marginTop: 8, background: "#fff", borderRadius: 10, padding: "9px 11px" }}>
+                    <div style={{ fontSize: 12, color: C.muted, marginBottom: 3 }}>Останній — {tgWhen(week.at)}</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: C.ink }}>{week.title}</div>
+                    <div style={{ fontSize: 13, color: C.inkSoft, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{week.body}</div>
+                  </div>
+                )}
+                {msg.weekOn && autoNote(msg.weekOn.ok, msg.weekOn.text, "weekOn")}
+              </AutoRow>
+              <AutoRow k="backup" icon={<HardDrive size={16} />} title="Резервна копія на Google Диск" on={cfg.backupOn} busy={busy === "backupOn"} onChange={(v) => toggle("backupOn", v)}
+                hint="Щонеділі вночі — поїздки, записи, черга й відгуки одним файлом у приватній теці «Tropa Club — резервні копії» на твоєму Диску. Зберігаються останні 12.">
+                {backup.at && (
+                  <p data-auto="backup-last" style={{ margin: "8px 0 0", fontSize: 12.5, lineHeight: 1.45, color: backup.ok ? C.muted : C.rasp, fontWeight: backup.ok ? 500 : 700 }}>
+                    {backup.ok ? `Остання: ${tgWhen(backup.at)} · ${Math.max(1, Math.round((Number(backup.size) || 0) / 1024))} КБ · ${backup.name}` : `Остання спроба ${tgWhen(backup.at)}: ${backup.error}.`}
+                  </p>
+                )}
+                {!auto.bridge && autoNote(null, "Міст до Диска не налаштовано у Vercel (DRIVE_BRIDGE_URL, DRIVE_BRIDGE_SECRET).", "bridge")}
+                <button data-auto="backup-now" onClick={() => run("backup_now", "backup", (j) => `Копію збережено: ${j.backup && j.backup.name}.`)} disabled={Boolean(busy)} style={{ ...autoBtn, marginTop: 8 }}>
+                  {busy === "backup" ? <Loader2 size={14} /> : <HardDrive size={14} />} Зробити копію зараз
+                </button>
+                {msg.backup && autoNote(msg.backup.ok, msg.backup.text, "backup")}
+                {msg.backupOn && autoNote(msg.backupOn.ok, msg.backupOn.text, "backupOn")}
+              </AutoRow>
+            </>
+          )}
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <button onClick={reload} disabled={Boolean(busy)} style={{ flex: 1, border: `1px solid ${C.line}`, background: "#fff", color: C.greenDark, borderRadius: 10, padding: "9px", fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Оновити</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// «Мало учасників» — у «Керування поїздкою», за 2 дні до поїздки.
+function MinCheckCard({ trip, taken, auto, onCancel }) {
+  const cfg = auto && !auto.failed && auto.cfg;
+  const key = `tc-min-keep:${trip.id}:${trip.date}`;
+  const [kept, setKept] = useState(() => lsGet(key) === "1");
+  if (!cfg || !cfg.minOn || kept) return null;
+  if (trip.status === "cancelled" || trip.status === "postponed" || isDraft(trip)) return null;
+  const st = autoStatus(trip);
+  if (st === "done" || st === "soon") return null;
+  const d = daysTo(trip.date);
+  if (d == null || d < 0 || d > 2) return null;
+  const n = Number(taken) || 0;
+  if (n >= cfg.minPeople) return null;
+  const btn = { flex: 1, borderRadius: 10, padding: "11px 8px", fontSize: 14.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" };
+  return (
+    <div data-min="card" style={{ border: `1.5px solid ${C.rasp}`, background: C.raspSoft, borderRadius: 13, padding: "12px 13px", marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 5 }}>
+        <Users size={17} style={{ color: C.rasp, flexShrink: 0 }} />
+        <b style={{ fontSize: 15.5, color: C.rasp }}>Мало учасників: {n} з мінімум {cfg.minPeople}</b>
+      </div>
+      <p style={{ margin: "0 0 10px", fontSize: 13.5, color: C.ink, lineHeight: 1.5 }}>
+        {d === 0 ? "Поїздка сьогодні." : d === 1 ? "Поїздка завтра." : "До поїздки 2 дні."} За правилом її скасовують за 2 дні, якщо не набралось {cfg.minPeople}. Рахуються лише підтверджені.
+      </p>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button data-min="cancel" onClick={() => { if (window.confirm("Скасувати поїздку через недостатню кількість учасників?\n\nСтан зміниться на «Скасовано». Далі натисни «Повідомити учасників» — причину вже обрано.")) onCancel(); }}
+          style={{ ...btn, border: "none", background: C.rasp, color: "#fff" }}>Скасувати поїздку</button>
+        <button data-min="keep" onClick={() => { lsSet(key, "1"); setKept(true); }} style={{ ...btn, border: `1.5px solid ${C.green}`, background: "#fff", color: C.greenDark }}>Залишити</button>
+      </div>
+    </div>
+  );
+}
+
+// Черга поїздки — для організатора (під списком записаних).
+function WaitlistAdmin({ trip, pin, reloadKey }) {
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  const load = async () => {
+    const r = await autoApi(pin, "wl_list", { tripId: trip.id });
+    if (r.status === 200 && r.j && r.j.ok) { setRows(r.j.rows || []); setErr(""); }
+    else if (r.status === 200 && r.j && r.j.why) setErr(r.j.why);
+    else setRows([]);
+  };
+  useEffect(() => { if (pin) load(); }, [trip.id, pin, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const remove = async (x) => {
+    if (!window.confirm(`Прибрати ${x.name} з черги?`)) return;
+    const r = await autoApi(pin, "wl_remove", { id: x.id, tripId: trip.id });
+    if (r.status === 200 && r.j && r.j.ok) setRows(r.j.rows || []);
+  };
+  if (err) return <p data-wl-admin="err" style={{ margin: "0 0 10px", fontSize: 13, color: C.yellowInk, background: C.yellowSoft, borderRadius: 9, padding: "8px 10px", lineHeight: 1.5 }}>Черга: {err}</p>;
+  const waiting = (rows || []).filter((x) => x.status === "waiting");
+  const booked = (rows || []).filter((x) => x.status === "booked");
+  if (!waiting.length && !booked.length) return null;
+  const word = { pending: "чекає підтвердження", confirmed: "підтверджено", declined: "відхилено", gone: "запис знято" };
+  return (
+    <div data-wl-admin="box" style={{ marginBottom: 14, background: C.yellowSoft, border: `1px solid ${C.yellow}`, borderRadius: 12, padding: "10px 12px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        <ListOrdered size={16} style={{ color: C.yellowInk }} />
+        <b style={{ fontSize: 14.5, color: C.yellowInk, flex: 1 }}>Черга · {waiting.length}</b>
+      </div>
+      {waiting.map((x) => (
+        <div key={x.id} data-wl-row={x.position} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderTop: `1px solid rgba(122,106,18,0.15)` }}>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: C.ink, lineHeight: 1.4 }}>
+            <b>{x.position}. {x.name}</b>{Number(x.people) > 1 ? ` (${x.people})` : ""}
+            {x.contact ? <span style={{ color: C.muted }}> · {x.contact}</span> : null}
+            <span style={{ display: "block", fontSize: 12, color: C.muted }}>у черзі з {tgWhen(x.at)}{x.note ? ` · ${x.note}` : ""}</span>
+          </span>
+          <button onClick={() => remove(x)} style={{ border: `1px solid ${C.rasp}`, background: "#fff", color: C.rasp, borderRadius: 8, padding: "5px 9px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}>Прибрати</button>
+        </div>
+      ))}
+      {booked.map((x) => (
+        <div key={x.id} style={{ fontSize: 13, color: C.greenDark, padding: "5px 0", borderTop: `1px solid rgba(122,106,18,0.15)` }}>
+          ✓ {x.name}{Number(x.people) > 1 ? ` (${x.people})` : ""} — записано з черги{x.bookedStatus ? ` · ${word[x.bookedStatus] || x.bookedStatus}` : ""}
+        </div>
+      ))}
+      <p style={{ margin: "6px 0 0", fontSize: 12.5, color: C.yellowInk, lineHeight: 1.45 }}>Звільниться місце — першого, кому вистачає місць, сервер запише сам і надішле йому сповіщення.</p>
+    </div>
+  );
+}
+
+// Зірочки оцінки.
+function Stars({ value, onPick, size = 30 }) {
+  return (
+    <div style={{ display: "flex", gap: 6 }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button key={n} type="button" data-star={n} aria-label={t("fbRate").replace("{n}", String(n))} onClick={onPick ? () => onPick(n) : undefined} disabled={!onPick}
+          style={{ border: "none", background: "none", padding: 2, cursor: onPick ? "pointer" : "default", lineHeight: 0 }}>
+          <Star size={size} style={{ color: n <= value ? "#e9b20e" : C.faint, fill: n <= value ? C.yellow : "none" }} />
+        </button>
+      ))}
+    </div>
+  );
+}
+// Відгуки поїздки — для організатора.
+function FeedbackAdmin({ trip, pin }) {
+  const [data, setData] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const over = autoStatus(trip) === "done";
+  useEffect(() => {
+    if (!pin || !over) return;
+    autoApi(pin, "fb_list", { tripId: trip.id }).then((r) => setData(r.status === 200 && r.j ? r.j : { ok: false })).catch(() => setData({ ok: false }));
+  }, [trip.id, pin, over]);
+  if (!over || !data) return null;
+  if (!data.ok) return data.why ? <p style={{ margin: "0 0 12px", fontSize: 13, color: C.yellowInk }}>Відгуки: {data.why}</p> : null;
+  const pub = (data.rows || []).filter((r) => r.publicOk && String(r.comment || "").trim());
+  const copyPub = async () => {
+    const txt = pub.map((r) => `${"★".repeat(r.rating)} ${r.comment.trim()} — ${r.name}`).join("\n\n");
+    if (await copyText(txt)) { setCopied(true); setTimeout(() => setCopied(false), 1800); }
+  };
+  return (
+    <div data-fb-admin="box" style={{ marginBottom: 14, background: "#fff", border: `1px solid ${C.line}`, borderRadius: 12, padding: "10px 12px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: data.count ? 6 : 0 }}>
+        <MessageSquareHeart size={16} style={{ color: C.rasp }} />
+        <b data-fb-admin="head" style={{ fontSize: 14.5, color: C.ink, flex: 1 }}>Відгуки{data.count ? ` · ★ ${String(data.avg).replace(".", ",")} · ${data.count}` : " · поки немає"}</b>
+      </div>
+      {(data.rows || []).map((r, i) => (
+        <div key={i} style={{ padding: "7px 0", borderTop: `1px solid ${C.line}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span style={{ color: "#e9b20e", fontSize: 14, letterSpacing: 1 }}>{"★".repeat(r.rating)}<span style={{ color: C.faint }}>{"★".repeat(5 - r.rating)}</span></span>
+            <b style={{ fontSize: 13.5, color: C.ink }}>{r.name || "учасник"}</b>
+            {r.publicOk && <span style={{ fontSize: 11, fontWeight: 800, color: C.greenDark, background: C.greenSoft, borderRadius: 20, padding: "2px 7px" }}>можна публікувати</span>}
+          </div>
+          {r.comment && <div style={{ fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5, marginTop: 2, whiteSpace: "pre-wrap" }}>{r.comment}</div>}
+        </div>
+      ))}
+      {pub.length > 0 && (
+        <button onClick={copyPub} style={{ ...autoBtn, marginTop: 8 }}><Copy size={14} /> {copied ? "Скопійовано ✓" : `Копіювати для сайту (${pub.length})`}</button>
+      )}
+    </div>
+  );
+}
+// «Як вам поїздка?» — учасникові, після поїздки (14 днів).
+function FeedbackCard({ trip }) {
+  const mine = myBooking(trip.id);
+  const eligible = Boolean(mine && mine.id && mine.token && mine.status !== "declined" && autoStatus(trip) === "done" && (daysTo(trip.date) ?? -99) >= -14);
+  const [state, setState] = useState(null);   // null — питаємо; { on, feedback }
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+  const [pub, setPub] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [edit, setEdit] = useState(false);
+  useEffect(() => {
+    if (!eligible) return;
+    const c = tgLoad();
+    tgApi({ action: "fb_me", token: c ? c.token : "", tripId: trip.id, bookingId: String(mine.id), bookingToken: mine.token }).then((r) => {
+      if (r.status === 200 && r.j && r.j.on !== false && r.j.ok !== false) {
+        setState({ on: true, feedback: r.j.feedback || null });
+        if (r.j.feedback) { setRating(r.j.feedback.rating); setComment(r.j.feedback.comment || ""); setPub(r.j.feedback.publicOk === true); }
+      } else setState({ on: false });
+    });
+  }, [trip.id, eligible]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!eligible || !state || !state.on) return null;
+  const send = async () => {
+    if (!rating) { setErr(t("fbNeedRating")); return; }
+    setBusy(true); setErr("");
+    const c = tgLoad();
+    const r = await tgApi({ action: "fb_send", token: c ? c.token : "", tripId: trip.id, bookingId: String(mine.id), bookingToken: mine.token, rating, comment: comment.trim(), publicOk: pub });
+    setBusy(false);
+    if (r.status === 200 && r.j && r.j.ok) { setState({ on: true, feedback: { rating, comment: comment.trim(), publicOk: pub } }); setEdit(false); }
+    else setErr(t("fbFailed"));
+  };
+  const done = state.feedback && !edit;
+  return (
+    <div data-sec="feedback" style={{ background: done ? C.greenSoft : C.yellowSoft, border: `1.5px solid ${done ? C.greenLine : C.yellow}`, borderRadius: 20, padding: "16px", marginBottom: 14, scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
+        <MessageSquareHeart size={22} style={{ color: done ? C.greenDark : C.rasp, flexShrink: 0 }} />
+        <h3 style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 18.5, fontWeight: 800, color: C.ink }}>{done ? t("fbThanks") : t("fbTitle")}</h3>
+      </div>
+      {done ? (
+        <>
+          <Stars value={state.feedback.rating} size={24} />
+          {state.feedback.comment && <p style={{ margin: "6px 0 0", fontSize: 14.5, color: C.inkSoft, lineHeight: 1.5 }}>{state.feedback.comment}</p>}
+          <button data-fb="edit" onClick={() => setEdit(true)} style={{ border: "none", background: "none", padding: 0, marginTop: 8, color: C.greenDark, fontSize: 13.5, fontWeight: 800, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit" }}>{t("fbEdit")}</button>
+        </>
+      ) : (
+        <>
+          <p style={{ margin: "0 0 10px", fontSize: 14.5, color: C.inkSoft, lineHeight: 1.5 }}>{t("fbAsk")}</p>
+          <Stars value={rating} onPick={(n) => { setRating(n); setErr(""); }} />
+          <textarea data-fb="comment" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} maxLength={1000} placeholder={t("fbPlaceholder")}
+            style={{ width: "100%", boxSizing: "border-box", marginTop: 10, border: `1px solid ${C.line}`, borderRadius: 11, padding: "10px 11px", fontSize: 15, lineHeight: 1.45, fontFamily: "inherit", background: "#fff", color: C.ink, resize: "vertical", display: "block" }} />
+          <button type="button" data-fb="public" onClick={() => setPub(!pub)}
+            style={{ width: "100%", textAlign: "left", background: "transparent", border: "none", padding: "10px 0 0", display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer", fontFamily: "inherit" }}>
+            <span style={{ width: 20, height: 20, borderRadius: 6, background: pub ? C.green : "#fff", border: `1.5px solid ${pub ? C.green : C.line}`, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>{pub && <Check size={13} />}</span>
+            <span style={{ fontSize: 13.5, color: C.inkSoft, lineHeight: 1.45 }}>{t("fbPublic")}</span>
+          </button>
+          {err && <p style={{ margin: "8px 0 0", fontSize: 14, color: C.rasp }}>{err}</p>}
+          <button data-fb="send" onClick={send} disabled={busy}
+            style={{ width: "100%", marginTop: 12, border: "none", background: busy ? C.pageSoft : C.green, color: "#fff", borderRadius: 12, padding: "13px", fontSize: 15.5, fontWeight: 800, cursor: busy ? "default" : "pointer", fontFamily: "inherit" }}>
+            {busy ? t("fbSending") : t("fbSend")}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ── Розділ сторінки поїздки ──────────────────────────────────────────
 // v165: назва вікна — акцентним шрифтом (Unbounded), більша, з більшою
 // кольоровою плиткою значка: при гортанні її видно здалеку, і жодне вікно
@@ -8281,9 +8976,11 @@ function TripSection({ icon, title, children, accent = C.green, note, sec }) {
   );
 }
 
-function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive, onRepublish, onSetStatus, onSetPostponedDate, onReorderJourneys, counts, onBooked, adminPin, focusSec }) {
+function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive, onRepublish, onSetStatus, onSetPostponedDate, onReorderJourneys, counts, onBooked, adminPin, focusSec, auto, onPatchTrip, reloadAuto }) {
   // Стан поїздів від Deutsche Bahn — напередодні й у день поїздки (v136).
   const trains = useTrainStatus(trip);
+  // v168: «Скасувати» з картки «Мало учасників» — причина «мало учасників» наперед.
+  const [cancelWhy, setCancelWhy] = useState("");
   // Перехід зі сповіщення: прокрутити до потрібного розділу. Кілька спроб
   // упродовж двох з половиною секунд — поки довантажуються фото, карта й
   // погода, розділ з'їжджає нижче. Щойно людина сама торкнулась екрана,
@@ -8439,6 +9136,9 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
             </div>
           );
         })()}
+
+        {/* v168: «Як вам поїздка?» — учасникові після поїздки. */}
+        {!isAdmin && <FeedbackCard trip={trip} />}
 
         {(() => {
           // Учасникові запис стоїть одразу над контактами: спершу читаєш
@@ -8816,9 +9516,18 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
         {isAdmin && (
           <div data-sec="manage" style={{ background: C.card, borderRadius: 18, padding: 16, marginTop: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 14.5, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: 0.6 }}>{t("manageTrip")}</h3>
+            {/* v168: мало учасників за 2 дні до поїздки — скасувати чи залишити. */}
+            <MinCheckCard trip={trip} taken={takenOf(trip, counts)} auto={auto}
+              onCancel={() => {
+                setCancelWhy("few"); onSetStatus("cancelled");
+                setTimeout(() => { const el = document.querySelector('[data-sit="box"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 250);
+              }} />
             <OrganizerBookings trip={trip} pin={adminPin} onChanged={onBooked} />
-            {/* Готовий текст оголошення з полів поїздки (v144). */}
-            <TelegramAnnounce trip={trip} pin={adminPin} taken={takenOf(trip, counts)} />
+            {/* v168: черга очікування й відгуки цієї поїздки. */}
+            <WaitlistAdmin trip={trip} pin={adminPin} reloadKey={takenOf(trip, counts)} />
+            <FeedbackAdmin trip={trip} pin={adminPin} />
+            {/* Готовий текст оголошення з полів поїздки (v144); v168 — публікація ботом. */}
+            <TelegramAnnounce trip={trip} pin={adminPin} taken={takenOf(trip, counts)} auto={auto} onPatchTrip={onPatchTrip} reloadAuto={reloadAuto} />
             <PushDiagnostics pin={adminPin} trip={trip} />
             <TrainCheckPanel trip={trip} trains={trains} />
             <div style={{ height: 16 }} />
@@ -8843,7 +9552,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
                 треба обрати причину й натиснути кнопку. Інакше випадковий
                 дотик до списку станів розсилав би тривогу всій групі. */}
             {(trip.status === "postponed" || trip.status === "cancelled") && (
-              <SituationPush trip={trip} kind={trip.status} pin={adminPin} />
+              <SituationPush trip={trip} kind={trip.status} pin={adminPin} initialReason={trip.status === "cancelled" ? cancelWhy : ""} />
             )}
             <p style={{ fontSize: 13, color: C.muted, margin: "0 0 4px", lineHeight: 1.45 }}>
               Стан змінюється сам: до дедлайну — «Набір у групу», після — «Набір закрито», у день поїздки з 08:00 — «Триває», з 20:00 — «Завершено» (і поїздка переходить у «Минулі»). Вручну — лише «Перенесено» чи «Скасовано».
@@ -11252,6 +11961,16 @@ export default function App() {
   }, [adminPin, gateOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const [selected, setSelected] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  // v168: налаштування й стан автоматизацій — лише для організатора (з PIN).
+  const [auto, setAuto] = useState(null);
+  const reloadAuto = useCallback(async () => {
+    if (!adminPin) return;
+    const r = await autoApi(adminPin, "get");
+    if (r.status === 200 && r.j && r.j.ok) setAuto(r.j);
+    else setAuto({ failed: r.status === 400 && r.j && r.j.code === "action" ? "На сервері ще старий api/tg.js — завантаж новий (g7) разом з api/auto.js."
+      : r.status === 404 ? "На сервері немає api/tg.js." : `Не вдалося завантажити: ${(r.j && r.j.error) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` });
+  }, [adminPin]);
+  useEffect(() => { if (isAdmin && adminPin) reloadAuto(); else setAuto(null); }, [isAdmin, adminPin, reloadAuto]);
   const [editing, setEditing] = useState(null); // trip object being edited, or "new"
   const [pinOpen, setPinOpen] = useState(false);
   const [pin, setPin] = useState("");
@@ -11476,6 +12195,16 @@ export default function App() {
     setTrips((prev) => prev.map((t) => t.id === id ? { ...t, postponedTo: date } : t));
     if (t0) persistTrip({ ...t0, postponedTo: date });
   };
+  // v168: окремі поля поїздки (текст для бота) — одразу на екрані й у базі.
+  // null прибирає поле. Повертає true/false — як persistTrip.
+  const patchTrip = (id, patch) => {
+    const t0 = trips.find((x) => x.id === id);
+    if (!t0) return Promise.resolve(false);
+    const t1 = { ...t0, ...patch };
+    Object.keys(patch).forEach((k) => { if (patch[k] === null) delete t1[k]; });
+    setTrips((prev) => prev.map((x) => (x.id === id ? t1 : x)));
+    return persistTrip(t1);
+  };
   // Новий порядок відправлень — з перетягування на сторінці поїздки.
   // Показуємо одразу, зберігаємо у фоні. Перше відправлення живить
   // похідні поля, тож їх перераховуємо так само, як при збереженні в
@@ -11575,6 +12304,9 @@ export default function App() {
             onBooked={refreshCounts}
             adminPin={adminPin}
             focusSec={focusSec}
+            auto={auto}
+            onPatchTrip={(patch) => patchTrip(trip.id, patch)}
+            reloadAuto={reloadAuto}
           />
         ) : (
           <div className="tc-home-in" style={{ padding: "0 16px 30px" }}>
@@ -11651,6 +12383,7 @@ export default function App() {
                 між ними помітний проміжок, а не спільна смуга. */}
             {tab === "trips" && isAdmin && <div><RedList pin={adminPin} /></div>}
             {tab === "trips" && isAdmin && <TgAccessPanel pin={adminPin} />}
+            {tab === "trips" && isAdmin && <AutomationsPanel pin={adminPin} auto={auto} setAuto={setAuto} reload={reloadAuto} />}
             {tab === "trips" && isAdmin && trips.length > 0 && (
               <button onClick={translateAll} disabled={!!tProgress} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: "rgba(255,255,255,0.10)", color: "#fff", border: "1.5px dashed rgba(255,255,255,0.45)", padding: "11px", borderRadius: 12, fontSize: 14, fontWeight: 700, cursor: tProgress ? "default" : "pointer", marginBottom: 14, opacity: tProgress ? 0.7 : 1 }}>
                 🌐 {tProgress ? `Перекладаю… ${tProgress.done}/${tProgress.total}` : t("translateAllBtn")}
