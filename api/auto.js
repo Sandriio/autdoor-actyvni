@@ -1,4 +1,12 @@
-// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a2 ═══
+// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a3 ═══
+// a3 (v170) — #примітка і #нагадування: бот сам відповідає на анонс у гілці
+//   анонсів (тексти організатора з його PDF). #примітка — «Нас вже N, а це
+//   означає що поїздка 100% відбудеться 🎉», коли підтверджених стало не менше
+//   мінімуму (не раніше ніж через 2 дні після анонсу, з 10:00 до 21:00).
+//   #нагадування — напередодні дедлайну о 18:00: «Завтра о 22:00 набір до
+//   групи закривається…» + рядок-заклик (його пише Claude разом з анонсом,
+//   поле remind; немає — типовий за видом поїздки). Анонс бот не публікував
+//   (виклали вручну) — окреме повідомлення з назвою й датою поїздки.
 // a2 (v169) — ГОТОВІ ПОСТИ. Анонс, «Цікаві факти», звіт після поїздки й
 //   календар місяця готує Claude (картинка в Canva + текст у стилі
 //   організатора) і кладе в теку «Готові пости» на Диску. Організатор у
@@ -38,7 +46,7 @@
 // Телефони напряму ці таблиці не читають: лише сервер, службовим ключем.
 // ═══════════════════════════════════════════════════════════════════
 
-export const AUTO_VERSION = "a2";
+export const AUTO_VERSION = "a3";
 const TZ = "Europe/Berlin";
 const TG = "https://api.telegram.org";
 
@@ -51,6 +59,8 @@ export const AUTO_DEFAULTS = Object.freeze({
   ppOn: true,                                  // v169: готові пости від Claude (затвердження й публікація)
   ppAnons: true, ppFakty: true, ppZvit: true, ppKal: true,
   remindOn: true,                              // v169: понеділок тижня поїздки, 18:00 — «Ще можна записатися»
+  noteOn: true,                                // v170: #примітка «поїздка 100% відбудеться» — відповідь на анонс
+  lastCallOn: true,                            // v170: #нагадування напередодні дедлайну о 18:00 — відповідь на анонс
   minOn: true, minPeople: 3, minHour: 18,      // мінімум учасників — за 2 дні до поїздки
   wlOn: true,                                  // черга очікування
   weekOn: true,                                // тижневий звіт щонеділі о 19:00
@@ -177,7 +187,7 @@ export function normCfg(raw) {
   return {
     annOn: b("annOn"), annTopic: intIn(r.annTopic, 0, 2147483647, 0), annLink: clean(r.annLink, 200),
     thanksOn: b("thanksOn"),
-    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), remindOn: b("remindOn"),
+    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), remindOn: b("remindOn"), noteOn: b("noteOn"), lastCallOn: b("lastCallOn"),
     schedOn: b("schedOn"), schedTopic: intIn(r.schedTopic, 0, 2147483647, 0), schedLink: clean(r.schedLink, 200),
     minOn: b("minOn"), minPeople: intIn(r.minPeople, 1, 50, AUTO_DEFAULTS.minPeople), minHour: intIn(r.minHour, 6, 22, AUTO_DEFAULTS.minHour),
     wlOn: b("wlOn"), weekOn: b("weekOn"), fbOn: b("fbOn"), backupOn: b("backupOn"),
@@ -1043,6 +1053,8 @@ function ppDraftOf(key, v, raw) {
   } else {
     const img = raw.image && typeof raw.image === "object" ? raw.image : {};
     d.image = { file: fileOk(img.file), canva: clean(img.canva, 60) };
+    // a3: рядок-заклик для #нагадування (лише в анонсі; необов'язковий).
+    if (key.startsWith("anons-")) d.remind = clean(raw.remind, 220);
     d.text = String(raw.text == null ? "" : raw.text).replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").slice(0, 6000).trim();
     if (!d.image.file || !d.text) return null;
   }
@@ -1582,6 +1594,61 @@ async function ppAction(E, T, cfg, body, nowB, origin) {
   return { status: 400, j: { error: "невідома дія", code: "op" } };
 }
 
+// ── #примітка і #нагадування (a3, v170) ─────────────────────────────
+// Відповіді на анонс у гілці анонсів. Тексти — як в організатора (PDF).
+export const NOTE_AFTER_DAYS = 2;      // #примітка — не раніше ніж через 2 дні після анонсу
+const HOOKS = {
+  market: "Нас чекає святкова атмосфера ярмарку ✨", city: "Попереду прогулянка затишними вуличками й нові відкриття 🏰",
+  mountain: "Гори кличуть - буде красиво! 🏔", lake: "Попереду озеро, свіже повітря й гарні краєвиди 🏞",
+  gorge: "Попереду природа, свіже повітря й гарні краєвиди 🌲", waterfall: "Попереду природа, свіже повітря й гарні краєвиди 🌲",
+  river: "Попереду природа, свіже повітря й гарні краєвиди 🌲", valley: "Попереду природа, свіже повітря й гарні краєвиди 🌲",
+  forest: "Попереду природа, свіже повітря й гарні краєвиди 🌲", museum: "Попереду цікава історія й нові враження 🏛",
+  boardgames: "Буде весело - беріть гарний настрій! 🎲", bike: "Велодоріжки чекають - буде драйвово! 🚲", default: "Буде цікаво - приєднуйтесь! ✨",
+};
+// Повідомлення анонсу в групі, якщо його публікував бот (готовий пост чи текст v168).
+export function annRefOf(S, id) {
+  const st = (S && S.states && S.states[`anons-${id}`]) || {};
+  if (st.pub && st.pub.msg && !st.pub.unknown) return { msg: Number(st.pub.msg2 || st.pub.msg), thread: Number(st.pub.thread) || 0 };
+  const tp = S && S.textPosts ? S.textPosts[id] : null;
+  if (tp && tp.msg) return { msg: Number(tp.msg), thread: Number(tp.thread) || 0 };
+  return null;
+}
+export const noteText = (n) => `#примітка\n\nНас вже ${n}, а це означає що поїздка __100% відбудеться__ 🎉\n\n*Решта, підтягуйтесь до нас!*`;
+export function lastCallText(tr, hook) {
+  const m = String((tr && tr.deadline) || "").match(/T(\d{2}):(\d{2})/);
+  return `#нагадування\n\n__Завтра о ${m ? `${m[1]}:${m[2]}` : "22:00"} набір до групи закривається.__\nХто ще не записався - поспішайте!\n${hook}`;
+}
+function hookOf(S, id, tr) {
+  const list = (S && S.cache && S.cache.drafts && S.cache.drafts[`anons-${id}`]) || [];
+  const d = list.find((x) => x.stage === "post" && x.remind);
+  return (d && d.remind) || HOOKS[tr && tr.placeType] || HOOKS.default;
+}
+// kind: "note" (#примітка, n — скільки підтверджених) чи "last" (#нагадування).
+export async function postAnnReply(E, T, cfg, id, tr, kind, n, nowB) {
+  if (!cfg.annTopic) return { ok: false, why: "не вказано гілку для анонсів" };
+  let S = null;
+  try { S = await ppLoad(E); } catch { S = null; }
+  const ref = annRefOf(S, id);
+  const asReply = Boolean(ref && (!ref.thread || ref.thread === cfg.annTopic));
+  let md = kind === "note" ? noteText(n) : lastCallText(tr, hookOf(S, id, tr));
+  // Анонс виклали вручну (бот не знає його повідомлення) — окремий пост з назвою поїздки.
+  if (!asReply) { const parts = md.split("\n\n"); md = [parts[0], `📆 **${whenOf(tr, "uk")}: ${titleOf(tr)}**`, ...parts.slice(1)].join("\n\n"); }
+  const html = mdToHtml(md);
+  const ph = tripPhase(tr, nowB);
+  const kb = { inline_keyboard: [[{ text: ph === "open" ? "✍️ Записатися в застосунку" : "📱 Деталі в застосунку", url: tripLink(id, ph === "open" ? "booking" : "") }]] };
+  const params = {
+    chat_id: T.group, message_thread_id: cfg.annTopic, text: html || mdPlain(md), ...(html ? { parse_mode: "HTML" } : {}),
+    link_preview_options: NO_PREVIEW, reply_markup: kb,
+    ...(asReply ? { reply_parameters: { message_id: ref.msg, allow_sending_without_reply: true } } : {}),
+  };
+  let j = await tgCall(T.bot, "sendMessage", params);
+  if (!(j && j.ok) && html && parseErr(j)) j = await tgCall(T.bot, "sendMessage", { ...params, text: mdPlain(md), parse_mode: undefined });
+  if (!(j && j.ok)) return { ok: false, unknown: Boolean(j && j.net), why: tgWhy(j) };
+  const msg = j.result && j.result.message_id;
+  await putKV(E, `auto_${kind === "note" ? "note" : "last"}:${id}`, { msg, at: nowIso(), reply: asReply, n: kind === "note" ? n : undefined }).catch(() => {});
+  return { ok: true, msg, reply: asReply, link: msgLink(T, cfg.annTopic, msg) };
+}
+
 // ── Кнопки організатора (через api/tg.js, дія «auto», з PIN) ──────────
 // Повертає { status, j }.
 export async function autoAction(E, body, ctx = {}) {
@@ -1674,7 +1741,7 @@ export default async function handler(req, res) {
     out["налаштування"] = au.stored ? "збережено" : "типові (ще не змінювались)";
     out["гілка анонсів"] = au.cfg.annTopic ? "вказано" : "не вказано";
     out["гілка розкладу"] = au.cfg.schedTopic ? "вказано" : "не вказано";
-    out["увімкнено"] = ["annOn", "schedOn", "ppOn", "ppAnons", "ppFakty", "ppZvit", "ppKal", "remindOn", "minOn", "wlOn", "weekOn", "fbOn", "backupOn"].filter((k) => au.cfg[k]).join(", ");
+    out["увімкнено"] = ["annOn", "schedOn", "ppOn", "ppAnons", "ppFakty", "ppZvit", "ppKal", "remindOn", "noteOn", "lastCallOn", "minOn", "wlOn", "weekOn", "fbOn", "backupOn"].filter((k) => au.cfg[k]).join(", ");
     try {
       const S = await ppLoad(E);
       out["готові пости"] = S.cache.at ? `тека переглянута ${S.cache.at.slice(0, 16).replace("T", " ")} UTC · постів ${Object.keys(S.cache.drafts || {}).length}` : "тека ще не переглядалась";

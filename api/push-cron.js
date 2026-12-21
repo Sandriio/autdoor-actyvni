@@ -1,4 +1,11 @@
-// ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c18 ═══
+// ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c19 ═══
+// c19 (v170) — #примітка і #нагадування в гілці анонсів (відповіддю на анонс;
+//       логіка й тексти — api/auto.js, postAnnReply):
+//       • #нагадування — напередодні дедлайну з 18:00 до 22:00, поки запис
+//         відкритий і є місця (tglast:<id>:<день дедлайну>);
+//       • #примітка — один раз, коли підтверджених не менше мінімуму, не
+//         раніше ніж через 2 дні після відкриття запису, з 10:00 до 21:00 і
+//         не пізніше ніж за 2 дні до дедлайну (tgnote:<id>).
 // c18 (v169) — ГОТОВІ ПОСТИ й нові сповіщення:
 //       • Б1: у понеділок тижня поїздки о 18:00 (до 22:00) — «Ще можна
 //         записатися: дата · назва: залишилось N місць…» лише тим, хто ще
@@ -144,7 +151,7 @@
 import {
   loadAuto, autoEnv, postAnnouncement, postTextOf, updateSchedule, wlPromote, wlCounts,
   fbTargets, FB_MSG, MIN_MSG, minDue, fbDue, weekDue, backupDue, weekReport, makeBackup,
-  notifyAdminOnce, POST_FAIL_MSG, ppTick, ppLoad, tripPhase, bookedEndpoints,
+  notifyAdminOnce, POST_FAIL_MSG, ppTick, ppLoad, tripPhase, bookedEndpoints, postAnnReply, NOTE_AFTER_DAYS,
 } from "./auto.js";
 
 export const config = { maxDuration: 60 };
@@ -808,6 +815,26 @@ export default async function handler(req, res) {
       if (spotsQuiet) why.push(`low — вільних ${left}, але з 22:00 до 07:00 не надсилаємо: піде о 07:00`);
       else if (!remindDue) planned.push({ key: `low:${id}`, tag: tag("low"), msgs: build("low", tr, { n: left }), url: goTo(id, GO.low), prepare: notBooked });
     } else why.push(`low — треба вільних 1–${LOW_SPOTS} · зараз ${left} з ${spots}`);
+    // c19: #нагадування й #примітка — відповіді на анонс у гілці анонсів.
+    const dlm = String(tr.deadline || "").match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+    const openNow = tripPhase(tr, nowA) === "open";
+    const replyJob = (kind, n) => async () => {
+      const r = await postAnnReply(AE, AT, AC, id, tr, kind, n, nowA);
+      if (!r.ok) { if (r.unknown) return `Telegram не відповів — перевірте гілку анонсів (${r.why})`; throw new Error(r.why); }
+      return `${kind === "note" ? "#примітка" : "#нагадування"} опубліковано${r.reply ? " відповіддю на анонс" : " окремим повідомленням (анонс публікували вручну)"}${r.link ? ` — ${r.link}` : ""}`;
+    };
+    if (AC && AC.lastCallOn && AC.annTopic) {
+      if (dlm && daysBetween(nowB.date, dlm[1]) === 1 && nowMin >= 18 * 60 && nowMin < 22 * 60 && spots > 0 && left > 0 && openNow)
+        planned.push({ key: `tglast:${id}:${dlm[1]}`, title: `#нагадування: ${name}`, job: replyJob("last", left) });
+      else why.push("tglast — напередодні дедлайну, 18:00–22:00, запис відкритий і є місця");
+    }
+    if (AC && AC.noteOn && AC.annTopic) {
+      const tk = taken[id] || 0;
+      if (openNow && spots > 0 && left > 0 && tk >= AC.minPeople && daysBetween(openDayOf(date), nowB.date) >= NOTE_AFTER_DAYS
+        && nowMin >= 10 * 60 && nowMin < 21 * 60 && (!dlm || daysBetween(nowB.date, dlm[1]) >= 2))
+        planned.push({ key: `tgnote:${id}`, title: `#примітка: ${name}`, job: replyJob("note", tk) });
+      else why.push(`tgnote — підтверджених ${tk} з мінімуму ${AC.minPeople}; через ${NOTE_AFTER_DAYS} дні після відкриття запису, 10:00–21:00, не пізніше ніж за 2 дні до дедлайну`);
+    }
     // Місць не лишилось узагалі — інше сповіщення, свій ключ.
     if (days >= 0 && spots > 0 && left <= 0) {
       if (spotsQuiet) why.push("full — місць немає, але з 22:00 до 07:00 не надсилаємо: піде о 07:00");
