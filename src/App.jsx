@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v171 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v172 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v171";
+const APP_VERSION = "v172";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -8838,6 +8838,7 @@ function PostDetail({ it, pin, onChanged }) {
             </div>
           )}
           {it.status === "claude_post" && <p style={{ margin: 0, fontSize: 13, color: C.greenDark, fontWeight: 700 }}>Обрано — роблю дизайн і текст.</p>}
+          {it.status === "claude_rework" && it.rework && <p data-pp="rework-opts" style={{ margin: 0, fontSize: 13, color: C.greenDark, fontWeight: 700, lineHeight: 1.5 }}>Готую інше: «{it.rework.comment}». Нова версія з'явиться після найближчої сесії Claude (~10:20 чи ~20:20).</p>}
         </div>
       )}
 
