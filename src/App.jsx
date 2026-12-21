@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v169 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v170 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v169";
+const APP_VERSION = "v170";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -8858,6 +8858,7 @@ function PostDetail({ it, pin, onChanged }) {
               {len} / {PP_CAPTION} знаків{len > PP_CAPTION ? " — задовго для підпису під фото: бот опублікує фото й текст двома повідомленнями поспіль. Скоротіть, щоб вийшов один пост." : ""}
               {it.edit && Number(it.edit.v) === d.v && mode !== "edit" ? " · текст ви правили" : ""}
             </p>
+            {d.remind && <p data-pp="remind" style={{ margin: "6px 0 0", fontSize: 12.5, color: C.inkSoft, lineHeight: 1.45 }}>Рядок для #нагадування напередодні дедлайну: «{d.remind}»</p>}
           </div>
           {mode === "edit" && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
@@ -9046,7 +9047,7 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
     reload();
   };
   const botOn = Boolean(cfg && ((cfg.annOn && cfg.annTopic) || (cfg.schedOn && cfg.schedTopic) || (cfg.ppOn && (cfg.annTopic || cfg.schedTopic))));
-  const count = cfg ? [botOn, cfg.ppOn, cfg.remindOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn].filter(Boolean).length : 0;
+  const count = cfg ? [botOn, cfg.ppOn, cfg.noteOn, cfg.lastCallOn, cfg.remindOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn].filter(Boolean).length : 0;
   const needTopics = Boolean(cfg && !cfg.annTopic && !cfg.schedTopic);
   const bot = ready ? auto.bot || {} : {};
   const sched = ready ? auto.sched || {} : {};
@@ -9063,7 +9064,7 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
         <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 700 }}>Автоматизації</span>
         {cfg && (
           <span data-auto="badge" style={{ fontSize: 11.5, fontWeight: 800, padding: "3px 8px", borderRadius: 20, background: needTopics ? "rgba(255,255,255,0.18)" : C.yellow, color: needTopics ? "#fff" : C.greenDark }}>
-            {needTopics ? "вкажи гілки" : `${count} з 8`}
+            {needTopics ? "вкажи гілки" : `${count} з 10`}
           </span>
         )}
         <span style={{ display: "flex", transform: open ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
@@ -9100,6 +9101,14 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
                 hint="Якщо для поїздки немає анонсу з «Готових постів», у пн о 18:00 бот опублікує текст, збережений у поїздці («Оголошення для Telegram» → «Зберегти для бота»).">
                 <TopicField which="ann" cfg={cfg} pin={pin} onCfg={setCfg} label="Гілка для анонсів" hint="Відкрий гілку «Анонси/звіти/інфо» в Telegram, утримай будь-яке повідомлення в ній → «Копіювати посилання» — і встав сюди." />
                 {msg.annOn && autoNote(msg.annOn.ok, msg.annOn.text, "annOn")}
+              </AutoRow>
+              <AutoRow k="note" icon={<MessageCircle size={16} />} title="#примітка «поїздка відбудеться»" on={cfg.noteOn} busy={busy === "noteOn"} onChange={(v) => toggle("noteOn", v)}
+                hint={`Відповіддю на анонс, коли підтверджених стає ${cfg.minPeople} і більше (не раніше ніж через 2 дні після відкриття запису, з 10:00 до 21:00): «Нас вже N, а це означає що поїздка 100% відбудеться 🎉 Решта, підтягуйтесь до нас!»`}>
+                {msg.noteOn && autoNote(msg.noteOn.ok, msg.noteOn.text, "noteOn")}
+              </AutoRow>
+              <AutoRow k="lastcall" icon={<Bell size={16} />} title="#нагадування перед дедлайном" on={cfg.lastCallOn} busy={busy === "lastCallOn"} onChange={(v) => toggle("lastCallOn", v)}
+                hint="Напередодні дедлайну о 18:00, відповіддю на анонс: «Завтра о 22:00 набір до групи закривається. Хто ще не записався - поспішайте!» і рядок-заклик (його пише Claude разом з анонсом). Якщо анонс викладали вручну — окремим повідомленням з назвою поїздки.">
+                {msg.lastCallOn && autoNote(msg.lastCallOn.ok, msg.lastCallOn.text, "lastCallOn")}
               </AutoRow>
               <AutoRow k="sched" icon={<Pin size={16} />} title="Текстовий розклад у групі" on={cfg.schedOn} busy={busy === "schedOn"} onChange={(v) => toggle("schedOn", v)}
                 hint="Гілка нижче потрібна й для календаря-картинки з «Готових постів» (бот його закріплює). Перемикач — лише для додаткового текстового списку найближчих поїздок, який бот сам оновлює.">
