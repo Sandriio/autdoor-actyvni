@@ -1,4 +1,17 @@
-// ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c17 ═══
+// ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c18 ═══
+// c18 (v169) — ГОТОВІ ПОСТИ й нові сповіщення:
+//       • Б1: у понеділок тижня поїздки о 18:00 (до 22:00) — «Ще можна
+//         записатися: дата · назва: залишилось N місць…» лише тим, хто ще
+//         не записаний (remind:<id>:<понеділок>; push.js p10, режим except);
+//       • Б2: «Лишається мало місць» — новий текст («Залишилось всього N
+//         місць на … Поспішіть!») і теж лише тим, хто ще не записаний;
+//       • «Дякуємо + альбом» (tgend) прибрано: замість нього — звіт о 21:00
+//         з «Готових постів» (з кнопкою альбому);
+//       • щоразу, в кінці: «Готові пости» (api/auto.js → ppTick) — тека на
+//         Диску, публікація затвердженого, нагадування організаторові,
+//         _plan.json для сесій Claude;
+//       • текстовий анонс (tgann) — лише якщо анонсу з «Готових постів»
+//         для поїздки немає.
 // c17 (v168) — АВТОМАТИЗАЦІЇ за розкладом (логіка — api/auto.js,
 //       налаштування — панель «Автоматизації» в застосунку):
 //       • пн 18:00, разом із «Відкрито запис», — бот публікує в гілці
@@ -129,9 +142,9 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import {
-  loadAuto, autoEnv, postAnnouncement, postTextOf, postThanks, updateSchedule, wlPromote, wlCounts,
+  loadAuto, autoEnv, postAnnouncement, postTextOf, updateSchedule, wlPromote, wlCounts,
   fbTargets, FB_MSG, MIN_MSG, minDue, fbDue, weekDue, backupDue, weekReport, makeBackup,
-  notifyAdminOnce, POST_FAIL_MSG,
+  notifyAdminOnce, POST_FAIL_MSG, ppTick, ppLoad, tripPhase, bookedEndpoints,
 } from "./auto.js";
 
 export const config = { maxDuration: 60 };
@@ -214,6 +227,18 @@ const WEEKDAYS = {
 // картці в застосунку. Раніше бралась з текстового підпису дати: у
 // старих поїздках він лише український, і англійське сповіщення
 // приходило з «Субота», а без підпису — з голим «2026-10-03».
+// «на неділю, 27.12.26» — знахідний відмінок для «Залишилось … на …» (c18).
+const WEEKDAYS_ACC = {
+  uk: ["неділю", "понеділок", "вівторок", "середу", "четвер", "п'ятницю", "суботу"],
+  en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+  ru: ["воскресенье", "понедельник", "вторник", "среду", "четверг", "пятницу", "субботу"],
+};
+const whenAcc = (tr, lang) => {
+  const m = String((tr && tr.date) || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return tx(tr && tr.dateLabel, lang);
+  const d = new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00Z`);
+  return `${(WEEKDAYS_ACC[lang] || WEEKDAYS_ACC.uk)[d.getUTCDay()]}, ${m[3]}.${m[2]}.${m[1].slice(2)}`;
+};
 const whenOf = (tr, lang) => {
   const m = String((tr && tr.date) || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (m) {
@@ -266,6 +291,24 @@ async function sbService(fn, body) {
 // endpoints (c17) — адресне сповіщення лише на ці телефони (push.js p9,
 // режим target). Порожній перелік — нікому, а не всім.
 export async function sendPush(origin, msgs, tag, url, onlyAdmin, endpoints) {
+  // c18: { except: [...] } — усім, КРІМ цих телефонів (push.js p10).
+  if (endpoints && !Array.isArray(endpoints) && Array.isArray(endpoints.except)) {
+    let r0;
+    try {
+      r0 = await fetch(`${origin}/api/push`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ secret: process.env.PUSH_SECRET, target: { all: true, except: endpoints.except.slice(0, 500), msgs, url: url || "/", tag } }), signal: AbortSignal.timeout(25000) });
+    } catch (e) { return { ok: false, unknown: true, sent: 0, failed: 0, note: `сервер надсилання не відповів (${String((e && e.message) || e).slice(0, 80)})` }; }
+    let j0 = null;
+    try { j0 = await r0.json(); } catch { /* не JSON */ }
+    // Старий push.js (p9) режиму «усім, крім» не знає й нікому не надсилає
+    // («no targets»): тоді — звичайна розсилка всім, як до c18.
+    if (r0.ok && j0 && j0.targeted && !j0.allMode) return sendPush(origin, msgs, tag, url, onlyAdmin);
+    if (!r0.ok && j0 && j0.error === "no title") return sendPush(origin, msgs, tag, url, onlyAdmin);
+    if (!r0.ok && j0 && j0.error) return { ok: false, sent: 0, failed: 0, note: `сервер надсилання: помилка ${r0.status} — ${String(j0.error).slice(0, 100)}` };
+    if (!r0.ok) return { ok: false, unknown: true, sent: 0, failed: 0, note: `сервер надсилання: помилка ${r0.status} без пояснення — чи пішло, невідомо` };
+    const sent0 = Number(j0 && j0.sent) || 0, failed0 = Number(j0 && j0.failed) || 0;
+    if (sent0 === 0 && failed0 > 0) return { ok: false, sent: sent0, failed: failed0, note: "жоден телефон не прийняв" };
+    return { ok: true, sent: sent0, failed: failed0, note: `крім записаних (${Number(j0 && j0.excluded) || 0})` };
+  }
   const target = Array.isArray(endpoints);
   if (target && endpoints.length === 0) return { ok: true, sent: 0, failed: 0, note: "немає кому — у тих, хто їздив, сповіщення не ввімкнені" };
   let r;
@@ -571,10 +614,17 @@ function build(kind, tr, extra) {
         en: { title: "Sign-up is open", body: `Sign-up for the trip to ${name} on ${when} is open. Grab your spot!` },
         ru: { title: "Открыта запись в группу", body: `Запись в группу на ${when} до ${name} открыта. Успейте записаться!` },
       },
+      // c18: текст від організатора — «залишилось всього 5 місць на … Поспішіть!»
       low: {
-        uk: { title: "Лишається мало місць", body: `Залишилось всього ${spotsWord(Number(e.n) || 0, "uk")} у набір до ${when} ${name}!` },
-        en: { title: "Only a few spots left", body: `Only ${spotsWord(Number(e.n) || 0, "en")} left for the trip to ${name} on ${when}!` },
-        ru: { title: "Остаётся мало мест", body: `Осталось всего ${spotsWord(Number(e.n) || 0, "ru")} в набор до ${when} ${name}!` },
+        uk: { title: "Лишається мало місць", body: `Залишилось всього ${spotsWord(Number(e.n) || 0, "uk")} на ${whenAcc(tr, "uk")} — ${name}. Поспішіть!` },
+        en: { title: "Only a few spots left", body: `Only ${spotsWord(Number(e.n) || 0, "en")} left for ${whenAcc(tr, "en")} — ${name}. Hurry up!` },
+        ru: { title: "Остаётся мало мест", body: `Осталось всего ${spotsWord(Number(e.n) || 0, "ru")} на ${whenAcc(tr, "ru")} — ${name}. Поторопитесь!` },
+      },
+      // c18: понеділок тижня поїздки, 18:00 — тим, хто ще не записаний.
+      remind: {
+        uk: { title: "Ще можна записатися", body: `${when} · ${name}: залишилось ${spotsWord(Number(e.n) || 0, "uk")}. Якщо ще не записалися — самий час це зробити!` },
+        en: { title: "There's still time to sign up", body: `${when} · ${name}: ${spotsWord(Number(e.n) || 0, "en")} left. If you haven't signed up yet, now's the time!` },
+        ru: { title: "Ещё можно записаться", body: `${when} · ${name}: осталось ${spotsWord(Number(e.n) || 0, "ru")}. Если ещё не записались — самое время это сделать!` },
       },
       // Місць немає — окреме сповіщення від «мало місць».
       full: {
@@ -612,6 +662,7 @@ const r404 = (e) => /404/.test(String((e && e.message) || ""));
 
 
 export default async function handler(req, res) {
+  const T0 = Date.now();   // c18: від цієї миті рахуємо час на довгі справи
   // Ключ приймаємо двома шляхами.
   //
   // Vercel, запускаючи розклад сам, НЕ вміє додавати ?secret= у адресу —
@@ -712,6 +763,13 @@ export default async function handler(req, res) {
     // c17: тієї ж хвилини бот публікує анонс у групі — збережений текст.
     if (AC && AC.annOn && AC.annTopic && openDue) {
       if (postTextOf(tr)) planned.push({ key: `tgann:${id}`, title: `Анонс у Telegram: ${name}`, job: async () => {
+        // c18: анонс готується в «Готових постах» (є версія чи рішення) —
+        // текстовий не публікуємо: інакше в групі було б два анонси.
+        if (AC.ppOn && AC.ppAnons) {
+          const PS = await ppLoad(AE).catch(() => null);
+          const k = `anons-${id}`;
+          if (PS && ((PS.cache.drafts && PS.cache.drafts[k]) || PS.states[k])) return "текстовий анонс не потрібен — анонс іде з «Готових постів»";
+        }
         const r = await postAnnouncement(AE, AT, AC, id, tr);
         if (!r.ok) {
           // Анонс не вийшов — одразу кажемо організаторові (один раз), щоб він
@@ -739,9 +797,16 @@ export default async function handler(req, res) {
     //    а будити через це всю групу не варто (c9; з c10 — від 22:00).
     const spots = Number(tr.spots) || 0;
     const left = spots - (taken[id] || 0);
+    // c18: лише тим, хто ще не записаний (решті «поспішіть» ні до чого).
+    const notBooked = async (p) => { p.endpoints = { except: await bookedEndpoints(AE, id) }; };
+    // Б1 (c18): понеділок тижня поїздки, з 18:00 до 22:00 — «Ще можна записатися».
+    const remindDue = Boolean(AC && AC.remindOn) && new Date(`${nowB.date}T12:00:00Z`).getUTCDay() === 1
+      && nowMin >= 18 * 60 && nowMin < 22 * 60 && days >= 1 && days <= 6 && spots > 0 && left > 0 && tripPhase(tr, nowA) === "open";
+    if (remindDue) planned.push({ key: `remind:${id}:${nowB.date}`, tag: tag("remind"), msgs: build("remind", tr, { n: left }), url: goTo(id, "booking"), prepare: notBooked, alsoClaim: left <= LOW_SPOTS ? [`low:${id}`] : [] });
+    else if (AC && AC.remindOn) why.push("remind — понеділок тижня поїздки, 18:00–22:00, запис відкритий і є місця");
     if (days >= 0 && spots > 0 && left > 0 && left <= LOW_SPOTS) {
       if (spotsQuiet) why.push(`low — вільних ${left}, але з 22:00 до 07:00 не надсилаємо: піде о 07:00`);
-      else planned.push({ key: `low:${id}`, tag: tag("low"), msgs: build("low", tr, { n: left }), url: goTo(id, GO.low) });
+      else if (!remindDue) planned.push({ key: `low:${id}`, tag: tag("low"), msgs: build("low", tr, { n: left }), url: goTo(id, GO.low), prepare: notBooked });
     } else why.push(`low — треба вільних 1–${LOW_SPOTS} · зараз ${left} з ${spots}`);
     // Місць не лишилось узагалі — інше сповіщення, свій ключ.
     if (days >= 0 && spots > 0 && left <= 0) {
@@ -819,19 +884,8 @@ export default async function handler(req, res) {
           },
         });
       } else why.push(`end — треба після ${hhmm(TRIP_END_FROM)} · зараз ${hhmm(nowMin)}`);
-      // c17: «Дякуємо + альбом» у гілці анонсів — о 20:00, після сповіщення.
-      if (AC && AC.thanksOn && AC.annTopic && nowMin >= TRIP_END_FROM) {
-        planned.push({ key: `tgend:${id}`, title: `Подяка в Telegram: ${name}`, job: async () => {
-          let albumId = "";
-          try { albumId = String((await bridgeAlbum(tr, id)).id || ""); } catch { albumId = ""; }
-          const r = await postThanks(AE, AT, AC, id, tr, albumId);
-          if (!r.ok) {
-            await notifyAdminOnce(AE, origin, `tgend-fail:${id}`, POST_FAIL_MSG(tr, r.why, "подяку"), goTo(id, "manage")).catch(() => {});
-            throw new Error(r.why);
-          }
-          return `подяку опубліковано в групі${albumId ? " (з альбомом)" : ""}`;
-        } });
-      }
+      // c18: «Дякуємо + альбом» (c17) прибрано — замість нього о 21:00 звіт
+      // з «Готових постів» (ppTick нижче), з кнопкою альбому.
     } else {
       why.push(`meet — тільки в день поїздки · зараз днів ${days}`);
     }
@@ -963,6 +1017,8 @@ export default async function handler(req, res) {
       // сповіщень мусить дійти.
       const res = await sendPush(origin, p.msgs, p.tag, p.url, p.admin, p.endpoints);
       await record(p.key, p.msgs && p.msgs.uk && p.msgs.uk.title, res);
+      // c18: Б1 уже сказало про кількість місць — «мало місць» того ж вечора зайве.
+      if (res.ok && Array.isArray(p.alsoClaim)) for (const k of p.alsoClaim) { try { await sb("push_log_claim", { p_key: k }); } catch { /* не страшно */ } }
     }
   };
   // Сповіщення людям — першими; ті, що чекають на Диск, — за ними; дії без
@@ -986,6 +1042,12 @@ export default async function handler(req, res) {
         autoNotes.push(`розклад у групі: ${r.note}`);
       } catch (e) { autoNotes.push(`розклад у групі: ${String((e && e.message) || e).slice(0, 120)}`); }
     }
+  }
+  // c18: «Готові пости» — після сповіщень людям. Довгі справи (тека на
+  // Диску, публікація) — лише поки є час: функція живе до 60 с.
+  if (AC && !debug) {
+    try { autoNotes.push(...(await ppTick(AE, AT, AC, autoList, taken, nowA, origin, { deadline: T0 + 40000 }))); }
+    catch (e) { autoNotes.push(`готові пости: ${String((e && e.message) || e).slice(0, 120)}`); }
   }
 
   // Звірка поїздів. Сам похід у DB робить api/trains.js — той самий, що

@@ -1,4 +1,9 @@
-// ═══ Tropa Club · api/push.js · ВЕРСІЯ p9 ═══
+// ═══ Tropa Club · api/push.js · ВЕРСІЯ p10 ═══
+// p10 (v169) — режим «усім, КРІМ»: target { all: true, except: [endpoints] }.
+//      Так годинник (c18) надсилає «Ще можна записатися» й «Поспішіть!»
+//      лише тим, хто ще не записаний. Відповідь має позначку allMode: true —
+//      за нею годинник бачить, що сервер новий (p9 такого не знає й нікому
+//      не надсилає, тоді годинник робить звичайну розсилку).
 // p9 (v168) — АДРЕСНІ сповіщення (режим target): лише на названі телефони —
 //      учасникам поїздки «Як вам поїздка?», людині, яку записано з черги.
 //      Право — слово годинника (PUSH_SECRET). Режим навмисно окремий: старий
@@ -445,16 +450,20 @@ export default async function handler(req, res) {
       if (!process.env.VAPID_PRIVATE_KEY) { res.status(500).json({ error: "VAPID_PRIVATE_KEY not set in Vercel" }); return; }
       const tpack = target.msgs && typeof target.msgs === "object" ? target.msgs : null;
       if (!tpack) { res.status(400).json({ error: "no msgs" }); return; }
-      const want = new Set((Array.isArray(target.endpoints) ? target.endpoints : []).map((e) => String(e)).filter((e) => /^https:\/\/\S{10,700}$/.test(e)).slice(0, 300));
-      if (want.size === 0) { res.status(200).json({ targeted: true, sent: 0, failed: 0, note: "no targets" }); return; }
+      const allMode = target.all === true;
+      const clean = (arr, n) => (Array.isArray(arr) ? arr : []).map((e) => String(e)).filter((e) => /^https:\/\/\S{10,700}$/.test(e)).slice(0, n);
+      const want = new Set(clean(target.endpoints, 300));
+      const skip = new Set(clean(target.except, 500));
+      if (!allMode && want.size === 0) { res.status(200).json({ targeted: true, sent: 0, failed: 0, note: "no targets" }); return; }
       const all = (await sb("push_list", { p_secret: process.env.PUSH_SECRET, p_only_admin: false })) || [];
-      const list = all.filter((x) => x && want.has(x.endpoint));
+      const list = allMode ? all.filter((x) => x && x.endpoint && !skip.has(x.endpoint)) : all.filter((x) => x && want.has(x.endpoint));
+      if (allMode && list.length === 0) { res.status(200).json({ targeted: true, allMode: true, sent: 0, failed: 0, excluded: all.length, note: "no subscribers" }); return; }
       if (list.length === 0) { res.status(200).json({ targeted: true, sent: 0, failed: 0, note: "no subscribers", total: want.size }); return; }
       const r = await deliverAll(list, (lang) => {
         const m = tpack[lang] || tpack.uk || tpack.en || Object.values(tpack)[0] || {};
         return JSON.stringify({ title: m.title || "Tropa Club", body: m.body || "", url: safeUrl(target.url), tag: String(target.tag || "tropa").slice(0, 80) });
       });
-      res.status(200).json({ targeted: true, sent: r.sent, failed: r.failed, removed: r.removed, total: want.size, devices: list.length, ...(r.failed ? { codes: r.codes } : {}) });
+      res.status(200).json({ targeted: true, ...(allMode ? { allMode: true, excluded: all.length - list.length } : {}), sent: r.sent, failed: r.failed, removed: r.removed, total: allMode ? list.length : want.size, devices: list.length, ...(r.failed ? { codes: r.codes } : {}) });
       return;
     }
     if (!process.env.VAPID_PRIVATE_KEY) {

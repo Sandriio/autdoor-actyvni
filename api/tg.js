@@ -1,4 +1,6 @@
-// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g7 ═══
+// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g8 ═══
+// g8 (v169) — «Готові пости»: кнопки організатора (дія auto, op pp_…) йдуть
+//      у api/auto.js (a2); сюди додано лише адресу сайту для сповіщень.
 // g7 (v168) — АВТОМАТИЗАЦІЇ (логіка — у api/auto.js):
 //      • дія auto { pin, op } — панель «Автоматизації» організатора:
 //        налаштування, перевірка гілок групи, «опублікувати зараз», розклад
@@ -1243,7 +1245,8 @@ export default async function handler(req, res) {
     if (action === "auto") {
       res.setHeader("Cache-Control", "no-store");
       if (!(await pinOk(E, body.pin))) { res.status(403).json({ error: "потрібен PIN організатора", code: "pin" }); return; }
-      const r = await autoAction(E, body, { bot: C.bot, group: C.group });
+      // g8 (v169): origin — щоб «Готові пости» могли надіслати сповіщення організаторові.
+      const r = await autoAction(E, body, { bot: C.bot, group: C.group, origin: `https://${req.headers.host}` });
       res.status(r.status).json(r.j);
       return;
     }

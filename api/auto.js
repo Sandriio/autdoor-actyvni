@@ -1,4 +1,13 @@
-// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a1 ═══
+// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a2 ═══
+// a2 (v169) — ГОТОВІ ПОСТИ. Анонс, «Цікаві факти», звіт після поїздки й
+//   календар місяця готує Claude (картинка в Canva + текст у стилі
+//   організатора) і кладе в теку «Готові пости» на Диску. Організатор у
+//   застосунку обирає картинку, затверджує чи просить переробити; бот
+//   публікує затверджене в свій час (див. розділ «ГОТОВІ ПОСТИ» нижче).
+//   Звіт о 21:00 замінив «Дякуємо + альбом»; текстовий розклад тепер
+//   вимкнений за замовчуванням (його замінює календар-картинка).
+//   Нове сповіщення «Ще можна записатися» (понеділок тижня поїздки) і
+//   «Поспішіть!» — лише тим, хто ще не записаний (bookedEndpoints).
 // a1 (v168) — АВТОМАТИЗАЦІЇ. Шість речей, які раніше організатор робив руками:
 //   1. Бот сам веде групу: у понеділок о 18:00 (разом зі сповіщенням
 //      «Відкрито запис») публікує в гілці анонсів збережений текст
@@ -29,7 +38,7 @@
 // Телефони напряму ці таблиці не читають: лише сервер, службовим ключем.
 // ═══════════════════════════════════════════════════════════════════
 
-export const AUTO_VERSION = "a1";
+export const AUTO_VERSION = "a2";
 const TZ = "Europe/Berlin";
 const TG = "https://api.telegram.org";
 
@@ -37,8 +46,11 @@ const TG = "https://api.telegram.org";
 // організатор не вкаже гілки (посилання на гілку групи).
 export const AUTO_DEFAULTS = Object.freeze({
   annOn: true, annTopic: 0, annLink: "",       // анонс у гілці анонсів у пн о 18:00
-  thanksOn: true,                              // «Дякуємо + альбом» о 20:00 у день поїздки (та сама гілка)
-  schedOn: true, schedTopic: 0, schedLink: "", // закріплений розклад у гілці «Календар/розклад»
+  thanksOn: false,                             // v168 «Дякуємо + альбом» — з v169 замість нього звіт (ppZvit)
+  schedOn: false, schedTopic: 0, schedLink: "",// текстовий розклад у гілці «Календар/розклад» (з v169 — календар-картинка)
+  ppOn: true,                                  // v169: готові пости від Claude (затвердження й публікація)
+  ppAnons: true, ppFakty: true, ppZvit: true, ppKal: true,
+  remindOn: true,                              // v169: понеділок тижня поїздки, 18:00 — «Ще можна записатися»
   minOn: true, minPeople: 3, minHour: 18,      // мінімум учасників — за 2 дні до поїздки
   wlOn: true,                                  // черга очікування
   weekOn: true,                                // тижневий звіт щонеділі о 19:00
@@ -165,6 +177,7 @@ export function normCfg(raw) {
   return {
     annOn: b("annOn"), annTopic: intIn(r.annTopic, 0, 2147483647, 0), annLink: clean(r.annLink, 200),
     thanksOn: b("thanksOn"),
+    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), remindOn: b("remindOn"),
     schedOn: b("schedOn"), schedTopic: intIn(r.schedTopic, 0, 2147483647, 0), schedLink: clean(r.schedLink, 200),
     minOn: b("minOn"), minPeople: intIn(r.minPeople, 1, 50, AUTO_DEFAULTS.minPeople), minHour: intIn(r.minHour, 6, 22, AUTO_DEFAULTS.minHour),
     wlOn: b("wlOn"), weekOn: b("weekOn"), fbOn: b("fbOn"), backupOn: b("backupOn"),
@@ -702,6 +715,21 @@ export async function fbTargets(E, tripId) {
   }
   return { endpoints: [...eps], people: want.length };
 }
+// v169: телефони тих, хто вже записаний (будь-яка не скасована заявка) —
+// їм не треба «Ще можна записатися» й «Поспішіть!». Не вдалось прочитати —
+// порожньо (тоді сповіщення піде всім, як раніше).
+export async function bookedEndpoints(E, tripId) {
+  try {
+    const rows = await tripBookings(E, tripId);
+    const ids = rows.filter((b) => b && b.id != null && !["declined", "cancelled", "canceled", "rejected"].includes(String(b.status || ""))).map((b) => String(b.id)).filter((x) => /^[A-Za-z0-9_-]{1,80}$/.test(x));
+    const eps = new Set();
+    for (let i = 0; i < ids.length; i += 80) {
+      const part = ids.slice(i, i + 80);
+      for (const r of ((await db(E, "GET", `booking_push?booking_id=in.(${part.join(",")})&select=endpoint`)) || [])) if (r.endpoint) eps.add(r.endpoint);
+    }
+    return [...eps];
+  } catch { return []; }
+}
 export const FB_MSG = (tr) => {
   const out = {};
   for (const l of ["uk", "en", "ru"]) {
@@ -827,6 +855,733 @@ export async function makeBackup(E, nowB = berlinParts()) {
   return rec;
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// ГОТОВІ ПОСТИ (a2, застосунок v169)
+// Анонс, «Цікаві факти», звіт і календар місяця готує Claude: картинка —
+// у Canva, у дизайні організатора, текст — у його стилі. Готове лягає в
+// теку «Готові пости» на Google Диску (усередині «Контент Tropa Club»):
+//   <ключ>.v<N>.json — опис версії (картинка, текст або варіанти картинок);
+//   <ключ>.v<N>.jpg  — сама картинка (міст b8 сам завантажує її на Диск
+//                      за посиланням із json: Canva віддає готовий дизайн
+//                      посиланням, яке живе лише кілька годин).
+// Ключ: anons-<поїздка>, fakty-<поїздка>, zvit-<поїздка>, kalendar-РРРР-ММ.
+//
+// Організатор у застосунку («Готові пости») обирає картинку, затверджує,
+// просить переробити чи править текст — це пишеться в tg_settings
+// (auto_pp:<ключ>). Затверджене бот публікує сам:
+//   анонс   — у понеділок о 18:00, коли відкривається запис;
+//   факти   — у вівторок тижня поїздки о 16:00;
+//   звіт    — у день поїздки о 21:00 (фото й цитату дає організатор);
+//   календар — щойно затверджено, у гілці «Календар/розклад», і закріплює.
+// Затвердили пізніше — пост іде одразу, поки він ще має сенс.
+// Що зараз кому робити — у файлі _plan.json тієї ж теки (його пише
+// годинник, а читає Claude у своїх сесіях); організаторові — нагадування.
+// ═══════════════════════════════════════════════════════════════════
+export const PP_KINDS = ["anons", "fakty", "zvit", "kalendar"];
+export const PP_LABEL = { anons: "Анонс", fakty: "Цікаві факти", zvit: "Звіт", kalendar: "Календар" };
+const PP_KEY_RE = /^(?:(anons|fakty|zvit)-([A-Za-z0-9_-]{1,80})|kalendar-(\d{4}-\d{2}))$/;
+const PP_JSON_RE = /^((?:anons|fakty|zvit)-[A-Za-z0-9_-]{1,80}|kalendar-\d{4}-\d{2})\.v(\d{1,3})\.json$/;
+const PP_IMG_RE = /\.(?:jpe?g|png|webp)$/i;
+const PP_SYNC_MIN = 15;              // як часто годинник переглядає теку на Диску
+const PP_PLAN_MIN = 5;               // _plan.json — не частіше ніж раз на 5 хвилин
+const PP_QUIET_FROM = 22 * 60;       // нагадування організаторові не будять:
+const PP_QUIET_TO = 8 * 60;          //   з 22:00 до 08:00 чекають ранку
+export const PP_CAPTION = 1024;      // підпис під фото в Telegram — до 1024 знаків
+const PP_TRIES = 3;                  // спроб опублікувати, потім — сповіщення організаторові
+const PP_URL = "/?to=posts";
+const PLACE_LABEL = {
+  mountain: "Гори", lake: "Озеро", city: "Місто", gorge: "Ущелина", forest: "Ліс", valley: "Долина", river: "Ріка",
+  museum: "Музей", waterfall: "Водоспад", bike: "Вело", boardgames: "Настільні ігри", market: "Ярмарок", quest: "Квест",
+};
+const MONTH_UK = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
+const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const atCmp = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.min - b.min);
+const atMinutes = (a, b) => daysBetween(a.date, b.date) * 1440 + (b.min - a.min);   // від a до b, хв
+export const ppAtText = (a) => (a && a.date ? `${dayShort(a.date)} о ${hm(a.min)}` : "");
+const monthAdd = (ym, n) => { const d = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+export const monthName = (ym) => `${MONTH_UK[Number(String(ym).slice(5, 7)) - 1] || ""} ${String(ym).slice(0, 4)}`.trim();
+// Вівторок того тижня (пн–нд), на який припадає поїздка; якщо він не
+// раніше за саму поїздку (поїздка в пн чи вт) — вівторок тижнем раніше.
+export function tueOfTripWeek(date) {
+  const monday = addDays(date, -((dowOf(date) + 6) % 7));
+  let tue = addDays(monday, 1);
+  if (tue >= date) tue = addDays(tue, -7);
+  return tue;
+}
+// Великдень (григоріанський) — для рухомих свят.
+function easterOf(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+// Свята в Баварії за місяць (державні — official; Святвечір, Великдень,
+// Трійця й 31.12 — просто відомі дні, як у календарі організатора).
+export function bavHolidays(ym) {
+  const y = Number(String(ym).slice(0, 4));
+  if (!y) return [];
+  const e = easterOf(y);
+  const all = [
+    [`${y}-01-01`, "Новий рік", true], [`${y}-01-06`, "Три королі", true],
+    [addDays(e, -2), "Страсна п'ятниця", true], [e, "Великдень", false], [addDays(e, 1), "Великодній понеділок", true],
+    [`${y}-05-01`, "День праці", true], [addDays(e, 39), "Вознесіння", true], [addDays(e, 49), "Трійця", false],
+    [addDays(e, 50), "Понеділок Трійці", true], [addDays(e, 60), "Тіло Господнє", true], [`${y}-08-15`, "Успіння", true],
+    [`${y}-10-03`, "День єдності", true], [`${y}-11-01`, "Усіх святих", true],
+    [`${y}-12-24`, "Святвечір", false], [`${y}-12-25`, "Різдво", true], [`${y}-12-26`, "Другий день Різдва", true], [`${y}-12-31`, "Новий Рік", false],
+  ];
+  return all.filter(([d]) => d.startsWith(ym)).map(([date, name, official]) => ({ date, name, official })).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+// ── Розмітка тексту поста ───────────────────────────────────────────
+// Простіша за HTML, щоб організатор міг правити текст сам:
+//   **жирний**   __підкреслений__   *курсив*   ~~закреслений~~
+//   [текст](https://посилання)        рядок, що починається з «> », — цитата
+// Те саме перетворення — у застосунку (mdBlocks у src/App.jsx): міняти разом.
+const escH = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const MD_LINK = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]{1,800})\)/g;
+function mdInline(line) {
+  let s = escH(line);
+  s = s.replace(MD_LINK, (m, t, u) => `<a href="${u.replace(/"/g, "&quot;")}">${t}</a>`);
+  s = s.replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, "<b>$1</b>");
+  s = s.replace(/__(?=\S)([^_\n]*?\S)__/g, "<u>$1</u>");
+  s = s.replace(/~~(?=\S)([^~\n]*?\S)~~/g, "<s>$1</s>");
+  s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, "$1<i>$2</i>");
+  return s;
+}
+// Теги мають бути правильно вкладені — інакше Telegram відмовить. Не так —
+// null, і публікуємо простим текстом.
+function htmlBalanced(html) {
+  const stack = [];
+  const re = /<(\/?)(b|i|u|s|a|blockquote)(?:\s[^>]*)?>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    if (!m[1]) stack.push(m[2]);
+    else if (stack.pop() !== m[2]) return false;
+  }
+  return stack.length === 0;
+}
+export function mdToHtml(md) {
+  const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let quote = null;
+  const flush = () => { if (quote) { out.push(`<blockquote>${quote.join("\n")}</blockquote>`); quote = null; } };
+  for (const ln of lines) {
+    const q = ln.match(/^>\s?(.*)$/);
+    if (q) { (quote = quote || []).push(mdInline(q[1])); continue; }
+    flush();
+    out.push(mdInline(ln));
+  }
+  flush();
+  const html = out.join("\n").trim();
+  return htmlBalanced(html) ? html : null;
+}
+// Текст без розмітки — так його бачить читач (і так рахує Telegram).
+export function mdPlain(md) {
+  return String(md || "").replace(/\r\n/g, "\n").split("\n").map((ln) => ln.replace(/^>\s?/, ""))
+    .join("\n")
+    .replace(MD_LINK, "$1")
+    .replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, "$1")
+    .replace(/__(?=\S)([^_\n]*?\S)__/g, "$1")
+    .replace(/~~(?=\S)([^~\n]*?\S)~~/g, "$1")
+    .replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, "$1$2")
+    .trim();
+}
+
+// ── Міст до Диска (b8) ──────────────────────────────────────────────
+export async function bridgeCall(action, payload, ms = 25000) {
+  const url = process.env.DRIVE_BRIDGE_URL, secret = process.env.DRIVE_BRIDGE_SECRET;
+  if (!url || !secret) throw new Error("міст до Диска не налаштовано (DRIVE_BRIDGE_URL, DRIVE_BRIDGE_SECRET у Vercel)");
+  let r;
+  try {
+    r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, redirect: "follow", body: JSON.stringify({ ...(payload || {}), action, secret }), signal: AbortSignal.timeout(ms) });
+  } catch (e) { throw new Error(`міст не відповів (${String((e && e.message) || e).slice(0, 80)})`); }
+  const txt = await r.text();
+  let j = null;
+  try { j = JSON.parse(txt); } catch { j = null; }
+  if (!j) throw new Error(`міст відповів не JSON (${r.status})`);
+  if (j.error) throw new Error(j.error === "невідома дія" ? "міст старої версії — онови скрипт моста до b8" : `міст: ${String(j.error).slice(0, 160)}`);
+  return j;
+}
+
+// ── Стан ────────────────────────────────────────────────────────────
+// states — рішення організатора за ключами; cache — що лежить у теці на
+// Диску (останній перегляд мостом); meta — службове (_plan.json, закріп).
+export async function ppLoad(E) {
+  const S = { states: {}, cache: { at: "", files: {}, drafts: {}, errors: [], folder: null }, meta: {}, textPosts: {} };
+  const rows = (await db(E, "GET", "tg_settings?or=(key.like.auto_pp:*,key.like.auto_post:*,key.in.(auto_ppc,auto_ppx))&select=key,value")) || [];
+  for (const x of rows) {
+    if (x.key === "auto_ppc") S.cache = { ...S.cache, ...parseJson(x.value, {}) };
+    else if (x.key === "auto_ppx") S.meta = parseJson(x.value, {});
+    else if (x.key.startsWith("auto_pp:")) S.states[x.key.slice(8)] = parseJson(x.value, {});
+    // v168: анонс, який бот уже опублікував текстом («Зберегти для бота»).
+    else if (x.key.startsWith("auto_post:")) S.textPosts[x.key.slice(10)] = parseJson(x.value, {});
+  }
+  if (!S.cache.files || typeof S.cache.files !== "object") S.cache.files = {};
+  if (!S.cache.drafts || typeof S.cache.drafts !== "object") S.cache.drafts = {};
+  return S;
+}
+const ppSave = (E, key, st) => putKV(E, `auto_pp:${key}`, st);
+
+// Версія з json на Диску → лише те, що потрібно застосунку й ботові.
+function ppDraftOf(key, v, raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.key && String(raw.key) !== key) return null;
+  const stage = raw.stage === "options" ? "options" : raw.stage === "post" ? "post" : "";
+  if (!stage) return null;
+  const fileOk = (f) => (typeof f === "string" && f.startsWith(`${key}.`) && f.length <= 160 && PP_IMG_RE.test(f) && /^[A-Za-z0-9_.-]+$/.test(f) ? f : "");
+  const d = { v, stage, made: clean(raw.made, 40), note: clean(raw.note, 600) };
+  if (stage === "options") {
+    d.slots = (Array.isArray(raw.slots) ? raw.slots : []).slice(0, 8).map((s, i) => ({
+      id: clean(s && s.id, 12) || String(i + 1),
+      label: clean(s && s.label, 90),
+      items: (Array.isArray(s && s.items) ? s.items : []).slice(0, 6).map((it, j) => ({
+        id: clean(it && it.id, 12) || String.fromCharCode(97 + j), file: fileOk(it && it.file), src: clean(it && it.src, 160), note: clean(it && it.note, 300),
+      })).filter((it) => it.file),
+    })).filter((s) => s.items.length);
+    if (!d.slots.length) return null;
+  } else {
+    const img = raw.image && typeof raw.image === "object" ? raw.image : {};
+    d.image = { file: fileOk(img.file), canva: clean(img.canva, 60) };
+    d.text = String(raw.text == null ? "" : raw.text).replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").slice(0, 6000).trim();
+    if (!d.image.file || !d.text) return null;
+  }
+  return d;
+}
+// Перегляд теки мостом. Міст заодно завантажує на Диск картинки, яких там
+// ще немає (за посиланнями з json).
+export async function ppSync(E) {
+  const j = await bridgeCall("posts_list", {}, 30000);
+  const files = {};
+  for (const f of (Array.isArray(j.files) ? j.files : [])) {
+    if (f && f.name && f.id) files[String(f.name).slice(0, 200)] = { id: String(f.id).slice(0, 100), size: Number(f.size) || 0, mime: String(f.mime || "").slice(0, 60), at: String(f.at || "").slice(0, 40) };
+  }
+  const drafts = {}, errors = [];
+  for (const x of (Array.isArray(j.drafts) ? j.drafts : [])) {
+    const m = String((x && x.name) || "").match(PP_JSON_RE);
+    if (!m) continue;
+    let raw = null;
+    try { raw = JSON.parse(String(x.text || "")); } catch { raw = null; }
+    const d = ppDraftOf(m[1], Number(m[2]), raw);
+    if (!d) { errors.push(`${x.name}: файл не прочитався`); continue; }
+    d.at = String(x.at || "").slice(0, 40);
+    d.json = String(x.name);
+    (drafts[m[1]] = drafts[m[1]] || []).push(d);
+  }
+  for (const k of Object.keys(drafts)) drafts[k] = drafts[k].sort((a, b) => b.v - a.v).slice(0, 3);
+  for (const e of (Array.isArray(j.errors) ? j.errors : [])) errors.push(String(e).slice(0, 200));
+  const cache = { at: nowIso(), folder: j.folder && typeof j.folder === "object" ? { id: String(j.folder.id || ""), name: String(j.folder.name || ""), url: String(j.folder.url || "") } : null, files, drafts, errors: errors.slice(0, 12), fetched: Number(j.fetched) || 0 };
+  await putKV(E, "auto_ppc", cache);
+  return cache;
+}
+
+// ── Що треба зробити ────────────────────────────────────────────────
+// Стан поста й чия черга: you — організатора, claude — моя, "" — нічия.
+export const PP_TODO = {
+  need_list: "you", need_inputs: "you", need_choice: "you", need_approval: "you", check: "you",
+  claude_new: "claude", claude_post: "claude", claude_rework: "claude",
+  approved: "", published: "", skipped: "", expired: "", waiting: "",
+};
+function ppStatus(it, now) {
+  const { st, latest, kind } = it;
+  if (st.pub && st.pub.at) return st.pub.unknown ? "check" : "published";
+  if (st.skip) return "skipped";
+  if (atCmp(now, it.end) > 0) return "expired";
+  if (kind === "kalendar" && !(st.list && st.list.ok)) return "need_list";
+  if (kind === "zvit" && !(st.inputs && st.inputs.ready)) return now.date < it.date ? "waiting" : "need_inputs";
+  if (!latest) return "claude_new";
+  if (latest.stage === "options") return st.choice && Number(st.choice.v) === latest.v ? "claude_post" : "need_choice";
+  if (st.approve && Number(st.approve.v) === latest.v) return "approved";
+  if (st.rework && Number(st.rework.v) === latest.v) return "claude_rework";
+  return "need_approval";
+}
+// Усі пости, що зараз мають сенс: поїздки (анонс, факти, звіт) і календар
+// наступного місяця (з 15-го числа) чи поточного (до 10-го).
+export function ppItems(list, taken, S, nowB, cfg) {
+  const now = { date: nowB.date, min: nowB.min };
+  const out = [];
+  const files = S.cache.files || {};
+  const decorate = (d) => {
+    if (!d) return null;
+    if (d.stage === "options") return { ...d, slots: d.slots.map((s) => ({ ...s, items: s.items.map((x) => ({ ...x, ready: Boolean(files[x.file]) })) })) };
+    return { ...d, image: { ...d.image, ready: Boolean(files[d.image.file]) } };
+  };
+  const add = (key, kind, base) => {
+    let st = S.states[key] || {};
+    const drafts = (S.cache.drafts && S.cache.drafts[key]) || [];
+    // Анонс, який бот уже виклав текстом (v168), — опублікований.
+    const tp = kind === "anons" && S.textPosts ? S.textPosts[base.trip] : null;
+    if (tp && tp.msg && !(st.pub && st.pub.at)) st = { ...st, pub: { at: tp.at || nowIso(), msg: tp.msg, thread: tp.thread, text: true, link: "" } };
+    const fresh = !drafts.length && !Object.keys(st).length;
+    // Перший запуск v169: те, що вже давно мало вийти (а організатор робив
+    // його сам, вручну), не показуємо — інакше я взявся б готувати зайве.
+    if (fresh && kind === "anons" && atMinutes(base.publishAt, now) > 24 * 60) return;
+    if (fresh && kind === "fakty" && atMinutes(base.publishAt, now) > 12 * 60) return;
+    if (fresh && kind === "zvit" && now.date > base.date) return;
+    const it = { key, kind, label: PP_LABEL[kind], ...base, st, latest: decorate(drafts[0] || null), versions: drafts.map((d) => d.v) };
+    if (atCmp(now, it.start) < 0 && !(st.pub && st.pub.at) && !drafts.length) return;
+    it.status = ppStatus(it, now);
+    // Давно минулі — не показуємо (опубліковане — ще 14 днів, для історії).
+    const pubAge = st.pub && st.pub.at ? (Date.now() - Date.parse(st.pub.at)) / 86400000 : 0;
+    if (it.status === "published" && pubAge > 14) return;
+    if ((it.status === "expired" || it.status === "skipped") && daysBetween(it.end.date, now.date) > 3) return;
+    it.todo = PP_TODO[it.status] || "";
+    it.imageReady = Boolean(it.latest && it.latest.stage === "post" && it.latest.image.ready);
+    it.due = it.status === "approved" && atCmp(now, it.publishAt) >= 0 && atCmp(now, it.end) <= 0;
+    out.push(it);
+  };
+  for (const { id, tr } of list) {
+    if (!published(tr) || tr.status === "cancelled" || tr.status === "postponed") continue;
+    const date = String(tr.date || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const base = { trip: id, date, title: titleOf(tr), place: PLACE_LABEL[tr.placeType] || "" };
+    if (cfg.ppAnons) {
+      const pub = { date: openDayOf(date), min: 18 * 60 };
+      add(`anons-${id}`, "anons", { ...base, publishAt: pub, start: { date: addDays(pub.date, -21), min: 0 }, end: { date: addDays(date, -1), min: 23 * 60 + 59 } });
+    }
+    if (cfg.ppFakty) {
+      const pub = { date: tueOfTripWeek(date), min: 16 * 60 };
+      add(`fakty-${id}`, "fakty", { ...base, publishAt: pub, start: { date: addDays(pub.date, -10), min: 0 }, end: { date, min: 12 * 60 } });
+    }
+    if (cfg.ppZvit) {
+      add(`zvit-${id}`, "zvit", { ...base, publishAt: { date, min: 21 * 60 }, start: { date: addDays(date, -2), min: 0 }, end: { date: addDays(date, 3), min: 23 * 60 + 59 } });
+    }
+  }
+  if (cfg.ppKal) {
+    const ym = nowB.date.slice(0, 7), day = Number(nowB.date.slice(8, 10));
+    const months = [monthAdd(ym, 1), ym];
+    for (const m of months) {
+      const prev = monthAdd(m, -1);
+      const trips = list.filter(({ tr }) => published(tr) && tr.status !== "cancelled" && String(tr.date || "").startsWith(m))
+        .map(({ id, tr }) => ({ id, date: String(tr.date).slice(0, 10), title: titleOf(tr), place: PLACE_LABEL[tr.placeType] || "", status: String(tr.status || "") }))
+        .sort((a, b) => (a.date < b.date ? -1 : 1));
+      // Для поточного місяця — лише якщо календар ще в роботі чи щойно вийшов.
+      if (m === ym && !(S.states[`kalendar-${m}`] || (S.cache.drafts && S.cache.drafts[`kalendar-${m}`]))) continue;
+      if (m !== ym && day < 15) continue;
+      add(`kalendar-${m}`, "kalendar", {
+        month: m, date: `${m}-01`, title: monthName(m), trips, holidays: bavHolidays(m),
+        publishAt: { date: `${prev}-15`, min: 0 }, start: { date: `${prev}-15`, min: 0 }, end: { date: `${m}-10`, min: 23 * 60 + 59 },
+      });
+    }
+  }
+  const rank = { you: 0, claude: 1, "": 2 };
+  return out.sort((a, b) => (rank[a.todo] - rank[b.todo]) || atCmp(a.publishAt, b.publishAt));
+}
+// Для застосунку — без зайвого (і без внутрішніх подробиць стану).
+export function ppView(it) {
+  const st = it.st || {};
+  return {
+    key: it.key, kind: it.kind, label: it.label, trip: it.trip || "", month: it.month || "", date: it.date, title: it.title, place: it.place || "",
+    status: it.status, todo: it.todo, due: it.due, imageReady: it.imageReady,
+    publishAt: it.publishAt, publishText: it.kind === "kalendar" ? "щойно затвердите" : ppAtText(it.publishAt), end: it.end,
+    latest: it.latest, versions: it.versions,
+    choice: st.choice || null, approve: st.approve || null, rework: st.rework || null, edit: st.edit || null,
+    inputs: st.inputs || null, list: st.list || null, pub: st.pub || null, fail: st.fail || null, skip: Boolean(st.skip),
+    trips: it.trips || null, holidays: it.holidays || null,
+  };
+}
+
+// ── Публікація ──────────────────────────────────────────────────────
+async function tgUpload(bot, method, fields, file, ms = 30000) {
+  if (!bot) return { ok: false, description: "немає TELEGRAM_BOT_TOKEN у Vercel" };
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields || {})) {
+    if (v === undefined || v === null || v === "") continue;
+    form.append(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+  }
+  if (file) form.append(file.field, new Blob([file.buf], { type: file.mime || "image/jpeg" }), file.name || "post.jpg");
+  let r;
+  try { r = await fetch(`${TG}/bot${bot}/${method}`, { method: "POST", body: form, signal: AbortSignal.timeout(ms) }); }
+  catch (e) { return { ok: false, net: true, description: String((e && e.message) || e).slice(0, 120) }; }
+  let j = null;
+  try { j = await r.json(); } catch { j = null; }
+  return j || { ok: false, net: true, description: `Telegram відповів ${r.status}` };
+}
+const parseErr = (j) => /can't parse entities|parse entities|unsupported start tag|can't find end/i.test(String((j && j.description) || ""));
+function ppAlbumName(tr) {
+  const m = String((tr && tr.date) || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return "";
+  const title = String(tx(tr.title, "uk") || "").replace(/[\\/]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 90);
+  return `${m[3]}.${m[2]}.${m[1].slice(2)}: ${title || "Поїздка"}`;
+}
+// Альбом поїздки (для кнопки під звітом). Немає — звіт іде без кнопки.
+async function ppAlbumId(id, tr) {
+  try { const j = await bridgeCall("album", { tripId: String(id), name: ppAlbumName(tr) }, 20000); return String(j.id || ""); }
+  catch { return ""; }
+}
+function ppButtons(it, tr, nowB) {
+  if (it.kind === "anons" || it.kind === "fakty") {
+    const ph = tr ? tripPhase(tr, nowB) : "";
+    const open = ph === "open" || ph === "soon";
+    return { inline_keyboard: [[{ text: open ? "✍️ Записатися в застосунку" : "📱 Деталі в застосунку", url: tripLink(it.trip, open ? "booking" : "") }]] };
+  }
+  return null;
+}
+// Текст, що піде в групу: правка організатора (якщо є для цієї версії) або мій.
+export const ppTextOf = (it) => {
+  const d = it.latest;
+  if (!d || d.stage !== "post") return "";
+  const e = it.st && it.st.edit;
+  return e && Number(e.v) === d.v && typeof e.text === "string" && e.text.trim() ? e.text : d.text;
+};
+// Опублікувати пост. Повертає { ok, msg, msg2, link, pinned, note, why, unknown }.
+export async function ppPublish(E, T, cfg, it, tr, nowB, S) {
+  const d = it.latest;
+  if (!d || d.stage !== "post") return { ok: false, why: "немає готового поста" };
+  const topic = it.kind === "kalendar" ? cfg.schedTopic : cfg.annTopic;
+  if (!topic) return { ok: false, why: it.kind === "kalendar" ? "не вказано гілку «Календар/розклад» (Автоматизації)" : "не вказано гілку для анонсів (Автоматизації)" };
+  const md = ppTextOf(it);
+  const html = mdToHtml(md), plain = mdPlain(md);
+  let file;
+  try { file = await bridgeCall("posts_file", { name: d.image.file }, 25000); }
+  catch (e) { return { ok: false, why: `картинка з Диска: ${e.message}` }; }
+  const buf = Buffer.from(String(file.b64 || ""), "base64");
+  if (buf.length < 100) return { ok: false, why: "картинка на Диску порожня" };
+  const kb = ppButtons(it, tr, nowB);
+  let albumKb = null;
+  if (it.kind === "zvit" && tr) {
+    const album = await ppAlbumId(it.trip, tr);
+    if (album) albumKb = { inline_keyboard: [[{ text: "📸 Фото з поїздки", url: appUrl(`/?trip=${enc(String(it.trip))}&to=album&album=${enc(album)}`) }]] };
+  }
+  const markup = kb || albumKb;
+  const long = plain.length > PP_CAPTION || it.forceLong === true;
+  const base = { chat_id: T.group, message_thread_id: topic };
+  const photo = { field: "photo", buf, mime: String(file.mime || "image/jpeg"), name: d.image.file };
+  let note = "";
+  const send1 = (asHtml) => tgUpload(T.bot, "sendPhoto", { ...base, ...(long ? {} : { caption: asHtml ? html : plain, parse_mode: asHtml ? "HTML" : "" }), ...(long ? {} : { reply_markup: markup }) }, photo);
+  let r1 = await send1(Boolean(html));
+  if (!(r1 && r1.ok) && !long && html && parseErr(r1)) { r1 = await send1(false); note = "розмітку Telegram не прийняв — пішов простий текст"; }
+  // Telegram рахує довжину по-своєму: «задовгий підпис» — тоді фото й текст окремо.
+  if (!(r1 && r1.ok) && !long && /caption is too long|MEDIA_CAPTION_TOO_LONG/i.test(String((r1 && r1.description) || ""))) {
+    return ppPublish(E, T, cfg, { ...it, forceLong: true }, tr, nowB, S);
+  }
+  if (!(r1 && r1.ok)) return { ok: false, unknown: Boolean(r1 && r1.net), why: tgWhy(r1) };
+  const msg = r1.result && r1.result.message_id;
+  let msg2 = 0;
+  if (long) {
+    const send2 = (asHtml) => tgCall(T.bot, "sendMessage", { ...base, text: asHtml ? html : plain, ...(asHtml ? { parse_mode: "HTML" } : {}), link_preview_options: NO_PREVIEW, ...(markup ? { reply_markup: markup } : {}) }, 12000);
+    let r2 = await send2(Boolean(html));
+    if (!(r2 && r2.ok) && html && parseErr(r2)) { r2 = await send2(false); note = "розмітку Telegram не прийняв — пішов простий текст"; }
+    if (r2 && r2.ok) msg2 = r2.result.message_id;
+    else note = `фото вийшло, а текст — ні: ${tgWhy(r2)}. Допишіть текст вручну.`;
+  }
+  let pinned = null;
+  if (it.kind === "kalendar" && msg) {
+    const p = await tgCall(T.bot, "pinChatMessage", { chat_id: T.group, message_id: msg, disable_notification: true }, 8000);
+    pinned = Boolean(p && p.ok);
+    if (!pinned) note = `${note ? `${note} · ` : ""}не закріплено: ${tgWhy(p)}`;
+    const prev = S && S.meta && S.meta.calPin;
+    if (pinned && prev && prev.msg && prev.msg !== msg) await tgCall(T.bot, "unpinChatMessage", { chat_id: T.group, message_id: prev.msg }, 8000).catch(() => null);
+    if (pinned && S) { S.meta = { ...(S.meta || {}), calPin: { msg, month: it.month, at: nowIso() } }; await putKV(E, "auto_ppx", S.meta).catch(() => {}); }
+  }
+  return { ok: true, msg, msg2, thread: topic, pinned, note, link: msgLink(T, topic, msg) };
+}
+// Один пост: займаємо ключ у журналі (щоб не вийшло двічі), публікуємо,
+// записуємо результат. by — «cron» чи «now» (кнопка в застосунку).
+export async function ppPublishOnce(E, T, cfg, it, tr, nowB, S, origin, by) {
+  const v = it.latest && it.latest.v;
+  const jkey = `ppub:${it.key}:v${v}`;
+  let fresh = false;
+  try { fresh = await claimKey(E, jkey); } catch { fresh = false; }
+  if (!fresh) return { ok: false, busy: true, why: "цей пост уже публікується чи опублікований" };
+  const st = { ...(S.states[it.key] || {}) };
+  const r = await ppPublish(E, T, cfg, it, tr, nowB, S);
+  if (r.ok) {
+    st.pub = { at: nowIso(), v, msg: r.msg, msg2: r.msg2 || 0, thread: r.thread, link: r.link || "", pinned: r.pinned, note: r.note || "", by };
+    delete st.fail;
+  } else if (r.unknown) {
+    // Telegram не відповів: міг і опублікувати. Повтору не робимо (щоб не
+    // задвоїти) — просимо організатора глянути в групу.
+    st.pub = { at: nowIso(), v, unknown: true, note: r.why, by };
+    await notifyAdminOnce(E, origin, `ppunk:${it.key}:v${v}`, { uk: { title: "Перевірте групу", body: `${it.label} · ${it.title}: Telegram не відповів — невідомо, чи вийшов пост. Якщо ні — натисніть «Опублікувати зараз».` } }, PP_URL).catch(() => {});
+  } else {
+    const n = ((st.fail && st.fail.v === v && st.fail.n) || 0) + 1;
+    st.fail = { v, n, at: nowIso(), why: r.why };
+    await releaseKey(E, jkey).catch(() => {});
+    if (n >= PP_TRIES || by === "now") {
+      if (by !== "now") await notifyAdminOnce(E, origin, `ppfail:${it.key}:v${v}`, { uk: { title: "Бот не опублікував пост", body: `${it.label} · ${it.title}: ${r.why}. Відкрийте «Готові пости».` } }, PP_URL).catch(() => {});
+    }
+  }
+  S.states[it.key] = st;
+  await ppSave(E, it.key, st).catch(() => {});
+  return r;
+}
+
+// ── Нагадування організаторові ──────────────────────────────────────
+// Кожне — один раз (ключ у журналі). Кілька за раз — одним сповіщенням.
+async function ppRemind(E, items, nowB, origin) {
+  if (nowB.min >= PP_QUIET_FROM || nowB.min < PP_QUIET_TO) return "нагадування — вранці (з 22:00 до 08:00 не будимо)";
+  const now = { date: nowB.date, min: nowB.min };
+  const cand = [];
+  for (const it of items) {
+    const name = `${it.label} · ${it.title}`;
+    const v = it.latest ? it.latest.v : 0;
+    if (it.status === "need_choice") cand.push({ key: `ppnew:${it.key}:v${v}`, line: `оберіть картинку — ${name}` });
+    if (it.status === "need_approval") cand.push({ key: `ppnew:${it.key}:v${v}`, line: `затвердьте — ${name}${it.kind === "kalendar" ? "" : ` (вихід ${ppAtText(it.publishAt)})`}` });
+    if ((it.status === "need_choice" || it.status === "need_approval") && it.kind !== "kalendar") {
+      const left = atMinutes(now, it.publishAt);
+      if (left > 0 && left <= 6 * 60) cand.push({ key: `ppdue:${it.key}`, line: `через ${Math.max(1, Math.round(left / 60))} год має вийти — ${name}` });
+      if (left <= 0) cand.push({ key: `pplate:${it.key}`, line: `не вийшло вчасно, чекає на вас — ${name}` });
+    }
+    if (it.status === "need_inputs" && now.min >= 17 * 60) cand.push({ key: `ppin:${it.key}`, line: `додайте фото й цитату до 20:00 — ${name}` });
+    if (it.status === "need_list") {
+      const d = Number(now.date.slice(8, 10));
+      if (d >= 21 && now.min >= 10 * 60) cand.push({ key: `pplist:${it.key}:a`, line: `затвердьте поїздки на ${it.title.toLowerCase()} — після цього зроблю календар` });
+      if (d >= 23 && now.min >= 10 * 60) cand.push({ key: `pplist:${it.key}:b`, line: `календар на ${it.title.toLowerCase()} чекає на ваш список поїздок` });
+    }
+  }
+  const fresh = [];
+  for (const c of cand) {
+    let ok = false;
+    try { ok = await claimKey(E, c.key); } catch { ok = false; }
+    if (ok && !fresh.some((x) => x.line === c.line)) fresh.push(c);
+  }
+  if (!fresh.length) return "нагадувати нема про що";
+  const one = fresh.length === 1;
+  const body = one ? fresh[0].line.charAt(0).toUpperCase() + fresh[0].line.slice(1) + "." : fresh.slice(0, 5).map((x) => `• ${x.line}`).join("\n") + (fresh.length > 5 ? `\n…і ще ${fresh.length - 5}` : "");
+  const r = await pushSend(origin, { msgs: { uk: { title: one ? "Готові пости" : `Готові пости: ${fresh.length} справи`, body } }, url: PP_URL, tag: "tropa-posts", onlyAdmin: true });
+  return `нагадування: ${fresh.length}${r.ok ? "" : ` — не дійшло (${r.note})`}`;
+}
+
+// ── _plan.json для моїх сесій ───────────────────────────────────────
+function ppTripInfo(id, tr, taken) {
+  const spots = Number(tr.spots) || 0, tk = Number(taken[id]) || 0;
+  const legs = Array.isArray(tr.legs) ? tr.legs.filter((l) => l && (l.from || l.to)) : [];
+  const first = legs[0] || {}, last = legs[legs.length - 1] || {};
+  const tmin = (s) => { const m = String(s || "").match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const a = tmin(first.fromTime), b = tmin(last.toTime);
+  return {
+    id, title: titleOf(tr), subtitle: oneLine(tx(tr.subtitle, "uk"), 200), date: String(tr.date || "").slice(0, 10), weekday: WD_LONG.uk[dowOf(tr.date)],
+    type: String(tr.placeType || ""), typeLabel: PLACE_LABEL[tr.placeType] || "",
+    about: clean(tx(tr.about, "uk"), 1800),
+    route: (Array.isArray(tr.route) ? tr.route : []).map((p) => oneLine(tx(p && p.name, "uk"), 100)).filter(Boolean).slice(0, 12),
+    bonus: (Array.isArray(tr.bonus) ? tr.bonus : []).map((x) => oneLine(tx(x && x.name, "uk"), 100)).filter(Boolean).slice(0, 6),
+    cafes: (Array.isArray(tr.cafes) ? tr.cafes : []).map((c) => oneLine(tx(c && c.name, "uk"), 80)).filter(Boolean).slice(0, 6),
+    difficulty: String(tr.difficulty || ""), distanceKm: tr.distanceKm || "", durationHrs: tr.durationHrs || "", ascentM: tr.ascentM || "",
+    meetingPoint: oneLine(tx(tr.meetingPoint, "uk"), 200), meetTime: String(tr.meetTime || ""),
+    trainOut: first.from ? `${first.from} ${first.fromTime || ""} → ${last.to || ""} ${last.toTime || ""}`.replace(/\s+/g, " ").trim() : "",
+    travelMinutes: a != null && b != null && b > a ? b - a : null,
+    returnTime: String(tr.returnTime || ""), priceNote: oneLine(tx(tr.priceNote, "uk"), 240),
+    spots, taken: tk, left: spots ? Math.max(0, spots - tk) : null, deadline: String(tr.deadline || ""),
+    link: tripLink(id, "booking"), appImage: typeof tr.image === "string" ? tr.image.slice(0, 400) : "",
+    savedText: postTextOf(tr).slice(0, 2500),
+  };
+}
+export function ppPlan(items, list, taken, S, nowB) {
+  const byId = Object.fromEntries(list.map((x) => [x.id, x.tr]));
+  const fileInfo = (name) => { const f = S.cache.files[name]; return f ? { file: name, id: f.id, url: `https://drive.google.com/uc?export=download&id=${f.id}` } : { file: name, missing: true }; };
+  return {
+    about: "Tropa Club — готові пости. Пише годинник застосунку; читає Claude. todo: claude — моя черга, you — організатора.",
+    generated: `${nowB.date} ${hm(nowB.min)} (Europe/Berlin)`,
+    folder: S.cache.folder || null,
+    lastSync: S.cache.at || "",
+    syncErrors: S.cache.errors || [],
+    items: items.filter((it) => it.status !== "expired" || it.latest).map((it) => {
+      const st = it.st || {};
+      const tr = it.trip ? byId[it.trip] : null;
+      const nextV = (it.latest ? it.latest.v : 0) + 1;
+      return {
+        key: it.key, kind: it.kind, label: it.label, status: it.status, todo: it.todo,
+        publishAt: it.kind === "kalendar" ? "одразу після затвердження" : `${it.publishAt.date} ${hm(it.publishAt.min)}`,
+        latestPossible: `${it.end.date} ${hm(it.end.min)}`,
+        nextVersion: nextV,
+        nextFiles: { json: `${it.key}.v${nextV}.json`, image: `${it.key}.v${nextV}.jpg` },
+        latest: it.latest ? { v: it.latest.v, stage: it.latest.stage, json: it.latest.json, image: it.latest.image || null, slots: it.latest.slots || null, text: it.latest.text || null } : null,
+        choice: st.choice || null,
+        rework: st.rework && it.latest && Number(st.rework.v) === it.latest.v ? st.rework.comment : null,
+        editedText: st.edit && it.latest && Number(st.edit.v) === it.latest.v ? st.edit.text : null,
+        inputs: st.inputs ? { quote: st.inputs.quote || "", photos: (st.inputs.photos || []).map(fileInfo), note: st.inputs.note || "" } : null,
+        published: st.pub ? { at: st.pub.at, link: st.pub.link || "", unknown: Boolean(st.pub.unknown) } : null,
+        trip: tr ? ppTripInfo(it.trip, tr, taken) : null,
+        month: it.month ? { ym: it.month, name: it.title, trips: it.trips, holidays: it.holidays } : null,
+      };
+    }),
+  };
+}
+async function ppWritePlan(E, S, plan, force = false) {
+  const body = JSON.stringify(plan, null, 1);
+  const h = hashOf(body.replace(/"generated":\s*"[^"]*"/, ""));
+  if (!force && S.meta.planHash === h) return "без змін";
+  if (!force && S.meta.planAt && Date.now() - Date.parse(S.meta.planAt) < PP_PLAN_MIN * 60000) return "оновлю за кілька хвилин";
+  await bridgeCall("posts_put", { name: "_plan.json", text: body, mime: "application/json" }, 20000);
+  S.meta = { ...(S.meta || {}), planHash: h, planAt: nowIso() };
+  await putKV(E, "auto_ppx", S.meta).catch(() => {});
+  return "оновлено";
+}
+
+// ── Годинник: раз на 5 хвилин ──────────────────────────────────────
+// opts.deadline — до якої миті (Date.now()) ще можна братися за довгі справи.
+export async function ppTick(E, T, cfg, list, taken, nowB, origin, opts = {}) {
+  const notes = [];
+  if (!cfg.ppOn) return ["готові пости вимкнені"];
+  const late = () => opts.deadline && Date.now() > opts.deadline;
+  let S;
+  try { S = await ppLoad(E); } catch (e) { return [`готові пости: ${missingTable(e) ? "немає таблиці tg_settings" : String(e.message).slice(0, 100)}`]; }
+  const hasBridge = Boolean(process.env.DRIVE_BRIDGE_URL && process.env.DRIVE_BRIDGE_SECRET);
+  const stale = !S.cache.at || Date.now() - Date.parse(S.cache.at) > PP_SYNC_MIN * 60000;
+  let items = ppItems(list, taken, S, nowB, cfg);
+  // Затверджене вже на часі, а картинки ще не бачили на Диску — дивимось теку зараз.
+  const needImg = items.some((it) => it.due && !it.imageReady);
+  if (hasBridge && (stale || needImg || opts.forceSync) && !late()) {
+    try { S.cache = await ppSync(E); notes.push(`тека на Диску: ${Object.keys(S.cache.drafts).length} постів${S.cache.fetched ? `, завантажено картинок ${S.cache.fetched}` : ""}`); }
+    catch (e) { notes.push(`тека на Диску: ${String(e.message).slice(0, 120)}`); }
+    items = ppItems(list, taken, S, nowB, cfg);
+  }
+  const byId = Object.fromEntries(list.map((x) => [x.id, x.tr]));
+  for (const it of items.filter((x) => x.due)) {
+    if (late()) { notes.push(`${it.key}: не встиг — наступного разу`); break; }
+    if (!it.imageReady) { notes.push(`${it.key}: картинки ще немає на Диску`); continue; }
+    const st = it.st || {};
+    if (st.fail && st.fail.v === it.latest.v && st.fail.n >= PP_TRIES) { notes.push(`${it.key}: ${PP_TRIES} спроби не вдались — чекає на організатора`); continue; }
+    const r = await ppPublishOnce(E, T, cfg, it, it.trip ? byId[it.trip] : null, nowB, S, origin, "cron");
+    notes.push(`${it.key}: ${r.ok ? `опубліковано${r.link ? ` — ${r.link}` : ""}${r.note ? ` (${r.note})` : ""}` : r.busy ? "уже публікується" : `не вийшло — ${r.why}`}`);
+  }
+  items = ppItems(list, taken, S, nowB, cfg);
+  try { notes.push(await ppRemind(E, items, nowB, origin)); } catch (e) { notes.push(`нагадування: ${String(e.message).slice(0, 100)}`); }
+  if (hasBridge && !late()) {
+    try { notes.push(`_plan.json: ${await ppWritePlan(E, S, ppPlan(items, list, taken, S, nowB))}`); }
+    catch (e) { notes.push(`_plan.json: ${String(e.message).slice(0, 120)}`); }
+  }
+  return notes;
+}
+
+// Аналог годинника для застосунку: список постів на зараз.
+async function ppNow(E, cfg, nowB, forceSync) {
+  const list = await loadTrips(E);
+  const taken = await loadTaken(E).catch(() => ({}));
+  const S = await ppLoad(E);
+  let syncError = "";
+  if (forceSync) {
+    try { S.cache = await ppSync(E); } catch (e) { syncError = String(e.message).slice(0, 160); }
+  }
+  return { list, taken, S, items: ppItems(list, taken, S, nowB, cfg), syncError };
+}
+// Після рішення організатора — оновити _plan.json (щоб моя наступна сесія
+// вже бачила рішення). Не вийшло — годинник допише за кілька хвилин.
+async function ppAfterChange(E, cfg, nowB) {
+  try {
+    const { list, taken, S, items } = await ppNow(E, cfg, nowB, false);
+    await ppWritePlan(E, S, ppPlan(items, list, taken, S, nowB), true);
+  } catch { /* годинник допише */ }
+}
+// Кнопки «Готових постів» у застосунку (op починається з pp_).
+async function ppAction(E, T, cfg, body, nowB, origin) {
+  const op = String(body.op || "");
+  if (op === "pp_list") {
+    const { items, S, syncError } = await ppNow(E, cfg, nowB, body.refresh === true);
+    return { status: 200, j: { ok: true, items: items.map(ppView), folder: S.cache.folder, syncAt: S.cache.at || "", syncErrors: S.cache.errors || [], syncError, bridge: Boolean(process.env.DRIVE_BRIDGE_URL && process.env.DRIVE_BRIDGE_SECRET), on: cfg.ppOn } };
+  }
+  if (op === "pp_img") {
+    const name = String(body.name || "");
+    if (!/^[A-Za-z0-9_.-]{3,160}$/.test(name) || !PP_IMG_RE.test(name) || !/^(anons|fakty|zvit|kalendar)-/.test(name)) return { status: 400, j: { error: "не та назва файлу" } };
+    try { const f = await bridgeCall("posts_file", { name, max: 6 * 1024 * 1024 }, 25000); return { status: 200, j: { ok: true, mime: f.mime || "image/jpeg", b64: f.b64 || "" } }; }
+    catch (e) { return { status: 200, j: { ok: false, why: String(e.message).slice(0, 160) } }; }
+  }
+  const key = String(body.key || "");
+  if (!PP_KEY_RE.test(key)) return { status: 400, j: { error: "невідомий пост" } };
+  const S = await ppLoad(E);
+  const st = { ...(S.states[key] || {}) };
+  const drafts = (S.cache.drafts && S.cache.drafts[key]) || [];
+  const latest = drafts[0] || null;
+  const v = Number(body.v);
+  const stale = () => !latest || v !== latest.v;
+  const save = async (extra = {}) => {
+    await ppSave(E, key, st);
+    ppAfterChange(E, cfg, nowB).catch(() => {});
+    return { status: 200, j: { ok: true, ...extra } };
+  };
+  if (op === "pp_choose") {
+    if (stale() || latest.stage !== "options") return { status: 409, j: { error: "варіанти вже змінились — оновіть список" } };
+    const picks = {};
+    for (const s of latest.slots) {
+      const want = String((body.picks || {})[s.id] || "");
+      if (!s.items.some((x) => x.id === want)) return { status: 400, j: { error: `оберіть картинку${latest.slots.length > 1 ? ` для «${s.label || s.id}»` : ""}` } };
+      picks[s.id] = want;
+    }
+    st.choice = { v, picks, note: clean(body.note, 600), at: nowIso() };
+    delete st.rework;
+    return save();
+  }
+  if (op === "pp_approve") {
+    if (stale() || latest.stage !== "post") return { status: 409, j: { error: "з'явилась новіша версія — оновіть список" } };
+    st.approve = { v, at: nowIso() };
+    delete st.rework; delete st.fail;
+    return save();
+  }
+  if (op === "pp_unapprove") { delete st.approve; return save(); }
+  if (op === "pp_rework") {
+    if (stale()) return { status: 409, j: { error: "з'явилась новіша версія — оновіть список" } };
+    const comment = clean(body.comment, 1500);
+    if (!comment) return { status: 400, j: { error: "напишіть, що змінити" } };
+    st.rework = { v, comment, at: nowIso() };
+    delete st.approve;
+    if (latest.stage === "options") delete st.choice;
+    return save();
+  }
+  if (op === "pp_edit") {
+    if (stale() || latest.stage !== "post") return { status: 409, j: { error: "з'явилась новіша версія — оновіть список" } };
+    const text = String(body.text == null ? "" : body.text).replace(/\r\n/g, "\n").slice(0, 6000).trim();
+    if (!text || text === latest.text) delete st.edit;
+    else st.edit = { v, text, at: nowIso() };
+    // Змінили текст уже затвердженого — затвердження лишається: правив сам організатор.
+    return save({ html: text ? mdToHtml(text) !== null : true });
+  }
+  if (op === "pp_skip") { if (body.skip) st.skip = { at: nowIso() }; else delete st.skip; return save(); }
+  if (op === "pp_list_ok") {
+    if (!key.startsWith("kalendar-")) return { status: 400, j: { error: "це не календар" } };
+    if (body.ok) st.list = { ok: true, at: nowIso(), note: clean(body.note, 600) };
+    else delete st.list;
+    return save();
+  }
+  if (op === "pp_inputs") {
+    if (!key.startsWith("zvit-")) return { status: 400, j: { error: "фото й цитата — лише для звіту" } };
+    const cur = st.inputs || {};
+    st.inputs = {
+      quote: body.quote !== undefined ? String(body.quote || "").replace(/\r\n/g, "\n").slice(0, 600).trim() : cur.quote || "",
+      photos: Array.isArray(cur.photos) ? cur.photos : [],
+      note: body.note !== undefined ? clean(body.note, 600) : cur.note || "",
+      ready: body.ready !== undefined ? Boolean(body.ready) : Boolean(cur.ready),
+      at: nowIso(),
+    };
+    if (st.inputs.ready && !st.inputs.photos.length) return { status: 400, j: { error: "додайте хоча б одне фото" } };
+    return save({ inputs: st.inputs });
+  }
+  if (op === "pp_photo") {
+    if (!key.startsWith("zvit-")) return { status: 400, j: { error: "фото — лише для звіту" } };
+    const b64 = String(body.b64 || "");
+    if (b64.length < 200 || b64.length > 4.2 * 1024 * 1024) return { status: 400, j: { error: "фото завелике чи порожнє" } };
+    const cur = st.inputs || { quote: "", photos: [], ready: false };
+    if ((cur.photos || []).length >= 4) return { status: 400, j: { error: "не більше 4 фото" } };
+    const n = Math.max(0, ...((cur.photos || []).map((x) => Number((String(x).match(/\.foto(\d+)\./) || [])[1]) || 0))) + 1;
+    const name = `${key}.foto${n}.jpg`;
+    try { await bridgeCall("posts_put", { name, b64, mime: "image/jpeg" }, 28000); }
+    catch (e) { return { status: 200, j: { ok: false, why: String(e.message).slice(0, 160) } }; }
+    st.inputs = { ...cur, photos: [...(cur.photos || []), name], at: nowIso() };
+    await ppSave(E, key, st);
+    ppSync(E).catch(() => {});
+    return { status: 200, j: { ok: true, name, inputs: st.inputs } };
+  }
+  if (op === "pp_photo_del") {
+    const cur = st.inputs || { photos: [] };
+    st.inputs = { ...cur, photos: (cur.photos || []).filter((x) => x !== String(body.name || "")), ready: false, at: nowIso() };
+    return save({ inputs: st.inputs });
+  }
+  if (op === "pp_now") {
+    const { list, S: S2, items } = await ppNow(E, cfg, nowB, true);
+    const it = items.find((x) => x.key === key);
+    if (!it) return { status: 404, j: { error: "поста зараз немає в плані" } };
+    if (it.status === "published" && body.again !== true) return { status: 409, j: { error: "пост уже опубліковано", code: "again" } };
+    if (!(it.status === "approved" || (it.status === "published" && body.again === true) || it.status === "check")) return { status: 409, j: { error: "спершу затвердьте пост" } };
+    if (!it.imageReady) return { status: 409, j: { error: "картинки ще немає на Диску — зачекайте кілька хвилин" } };
+    if (it.status !== "approved") { const st2 = { ...(S2.states[key] || {}) }; delete st2.pub; S2.states[key] = st2; await releaseKey(E, `ppub:${key}:v${it.latest.v}`).catch(() => {}); it.st = st2; }
+    const tr = it.trip ? (list.find((x) => x.id === it.trip) || {}).tr : null;
+    const r = await ppPublishOnce(E, T, cfg, it, tr, nowB, S2, origin, "now");
+    ppAfterChange(E, cfg, nowB).catch(() => {});
+    return { status: 200, j: r.ok ? { ok: true, link: r.link || "", note: r.note || "" } : { ok: false, why: r.why } };
+  }
+  return { status: 400, j: { error: "невідома дія", code: "op" } };
+}
+
 // ── Кнопки організатора (через api/tg.js, дія «auto», з PIN) ──────────
 // Повертає { status, j }.
 export async function autoAction(E, body, ctx = {}) {
@@ -835,6 +1590,11 @@ export async function autoAction(E, body, ctx = {}) {
   const au = await loadAuto(E, op === "get");
   if (au.error && op !== "get") return { status: 409, j: { error: au.error, code: "sql" } };
   const nowB = berlinParts();
+  // v169: «Готові пости».
+  if (op.startsWith("pp_")) {
+    try { return await ppAction(E, T, au.cfg, body, nowB, ctx.origin || appUrl("").replace(/\/$/, "")); }
+    catch (e) { return { status: 200, j: { ok: false, why: missingTable(e) ? "у базі немає таблиці tg_settings — виконай supabase-v168.sql" : String((e && e.message) || e).slice(0, 200) } }; }
+  }
   if (op === "get") {
     const out = { ok: true, version: AUTO_VERSION, cfg: au.cfg, stored: au.stored, error: au.error, sched: au.sched, backup: au.backup, week: au.week, posts: au.posts, ends: au.ends, group: T.group, bridge: Boolean(process.env.DRIVE_BRIDGE_URL && process.env.DRIVE_BRIDGE_SECRET) };
     out.tables = {};
@@ -914,7 +1674,12 @@ export default async function handler(req, res) {
     out["налаштування"] = au.stored ? "збережено" : "типові (ще не змінювались)";
     out["гілка анонсів"] = au.cfg.annTopic ? "вказано" : "не вказано";
     out["гілка розкладу"] = au.cfg.schedTopic ? "вказано" : "не вказано";
-    out["увімкнено"] = ["annOn", "thanksOn", "schedOn", "minOn", "wlOn", "weekOn", "fbOn", "backupOn"].filter((k) => au.cfg[k]).join(", ");
+    out["увімкнено"] = ["annOn", "schedOn", "ppOn", "ppAnons", "ppFakty", "ppZvit", "ppKal", "remindOn", "minOn", "wlOn", "weekOn", "fbOn", "backupOn"].filter((k) => au.cfg[k]).join(", ");
+    try {
+      const S = await ppLoad(E);
+      out["готові пости"] = S.cache.at ? `тека переглянута ${S.cache.at.slice(0, 16).replace("T", " ")} UTC · постів ${Object.keys(S.cache.drafts || {}).length}` : "тека ще не переглядалась";
+      if (S.meta.planAt) out["_plan.json"] = `оновлено ${String(S.meta.planAt).slice(0, 16).replace("T", " ")} UTC`;
+    } catch { out["готові пости"] = "не прочиталось"; }
   }
   for (const t of ["trip_waitlist", "trip_feedback"]) {
     try { await db(E, "GET", `${t}?select=id&limit=1`); out[t] = "є"; }
