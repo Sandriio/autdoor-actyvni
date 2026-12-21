@@ -1,4 +1,14 @@
-// ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c19 ═══
+// ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c20 ═══
+// c20 (v171) — «ЗАПИС ПРОДОВЖЕНО». Годинник пам'ятає дедлайни поїздок
+//       (tg_settings «auto_dl»). Організатор переніс дедлайн на пізніше
+//       (щонайменше на годину), коли запис уже відкритий:
+//       • з 08:00 до 22:00 — #примітка «Запис до групи продовжено до …»
+//         відповіддю на анонс і виправлена дата в анонсі бота
+//         (dlext:<id>:<новий дедлайн>);
+//       • з 07:00 до 22:00 — сповіщення «Запис продовжено» тим, хто ще не
+//         записаний (ext:<id>:<новий дедлайн>);
+//       • «Набір завершено» — знову, за новим дедлайном (ключ close:<id>:<дедлайн>);
+//       • #нагадування в перші 12 годин після продовження не дублюємо.
 // c19 (v170) — #примітка і #нагадування в гілці анонсів (відповіддю на анонс;
 //       логіка й тексти — api/auto.js, postAnnReply):
 //       • #нагадування — напередодні дедлайну з 18:00 до 22:00, поки запис
@@ -152,6 +162,7 @@ import {
   loadAuto, autoEnv, postAnnouncement, postTextOf, updateSchedule, wlPromote, wlCounts,
   fbTargets, FB_MSG, MIN_MSG, minDue, fbDue, weekDue, backupDue, weekReport, makeBackup,
   notifyAdminOnce, POST_FAIL_MSG, ppTick, ppLoad, tripPhase, bookedEndpoints, postAnnReply, NOTE_AFTER_DAYS,
+  postExtension, saveDeadlines, EXT_MSG,
 } from "./auto.js";
 
 export const config = { maxDuration: 60 };
@@ -723,6 +734,11 @@ export default async function handler(req, res) {
   const autoList = (trips || []).map((r) => ({ id: String(r && r.id), tr: (r && r.data) || {} }));
   const AU = await loadAuto(AE).catch((e) => ({ error: String((e && e.message) || e).slice(0, 120) }));
   const AC = AU && !AU.error ? AU.cfg : null;
+  // c20: відомі дедлайни поїздок — щоб помітити «запис продовжено».
+  const DL = (AU && !AU.error && AU.dl && typeof AU.dl === "object") ? AU.dl : {};
+  const DLnext = { ...DL };
+  let dlChanged = false;
+  const dlMinutes = (a, b) => daysBetween(a.slice(0, 10), b.slice(0, 10)) * 1440 + (Number(b.slice(11, 13)) * 60 + Number(b.slice(14, 16))) - (Number(a.slice(11, 13)) * 60 + Number(a.slice(14, 16)));
 
   // Поїздки в розробці повністю пропускаємо. Без цього чернетка сама
   // розіслала б усім «набір відкрито» зі своєю назвою — тобто показала
@@ -815,6 +831,33 @@ export default async function handler(req, res) {
       if (spotsQuiet) why.push(`low — вільних ${left}, але з 22:00 до 07:00 не надсилаємо: піде о 07:00`);
       else if (!remindDue) planned.push({ key: `low:${id}`, tag: tag("low"), msgs: build("low", tr, { n: left }), url: goTo(id, GO.low), prepare: notBooked });
     } else why.push(`low — треба вільних 1–${LOW_SPOTS} · зараз ${left} з ${spots}`);
+    // c20: «Запис продовжено» — дедлайн перенесли на пізніше, коли запис уже відкритий.
+    const DL_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+    const curDl = String(tr.deadline || "").slice(0, 16);
+    const nowStamp = `${nowB.date}T${hhmm(nowMin)}`;
+    const openedNow = nowB.date > openDay || (nowB.date === openDay && nowMin >= 18 * 60);
+    const dlRec = DL[id];
+    if (!dlRec) { DLnext[id] = { d: curDl }; dlChanged = true; }
+    else if (dlRec.d !== curDl) {
+      const later = DL_RE.test(curDl) && DL_RE.test(String(dlRec.d || "")) && curDl > dlRec.d && dlMinutes(dlRec.d, curDl) >= 60;
+      const isExt = later && openedNow && curDl > nowStamp;
+      DLnext[id] = { d: curDl, prev: dlRec.d, from: isExt ? dlRec.d : (dlRec.from || null), extAt: isExt ? new Date().toISOString() : null };
+      dlChanged = true;
+    }
+    const ext = DLnext[id];
+    const extHappened = Boolean(AC && AC.extOn && ext && ext.extAt && ext.d === curDl);
+    if (extHappened && curDl > nowStamp && tripPhase(tr, nowA) === "open") {
+      if (AC.annTopic && nowMin >= 8 * 60 && nowMin < 22 * 60) {
+        planned.push({ key: `dlext:${id}:${curDl}`, title: `Запис продовжено: ${name}`, job: async () => {
+          const r = await postExtension(AE, AT, AC, id, tr, ext.from || ext.prev, curDl, nowA);
+          if (!r.ok) { if (r.unknown) return `Telegram не відповів — перевірте гілку анонсів (${r.why})`; throw new Error(r.why); }
+          return `#примітка «запис продовжено»${r.reply ? " відповіддю на анонс" : " окремим повідомленням"}; ${r.edit}${r.link ? ` — ${r.link}` : ""}`;
+        } });
+      } else why.push("dlext — #примітку про продовження публікуємо з 08:00 до 22:00");
+      if (!spotsQuiet) planned.push({ key: `ext:${id}:${curDl}`, tag: tag("ext"), msgs: EXT_MSG(tr, curDl), url: goTo(id, "booking"), prepare: notBooked });
+      else why.push("ext — «Запис продовжено» вночі не надсилаємо: піде о 07:00");
+    }
+    const extFresh = extHappened && Date.now() - Date.parse(ext.extAt) < 12 * 3600000;
     // c19: #нагадування й #примітка — відповіді на анонс у гілці анонсів.
     const dlm = String(tr.deadline || "").match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
     const openNow = tripPhase(tr, nowA) === "open";
@@ -824,7 +867,7 @@ export default async function handler(req, res) {
       return `${kind === "note" ? "#примітка" : "#нагадування"} опубліковано${r.reply ? " відповіддю на анонс" : " окремим повідомленням (анонс публікували вручну)"}${r.link ? ` — ${r.link}` : ""}`;
     };
     if (AC && AC.lastCallOn && AC.annTopic) {
-      if (dlm && daysBetween(nowB.date, dlm[1]) === 1 && nowMin >= 18 * 60 && nowMin < 22 * 60 && spots > 0 && left > 0 && openNow)
+      if (dlm && daysBetween(nowB.date, dlm[1]) === 1 && nowMin >= 18 * 60 && nowMin < 22 * 60 && spots > 0 && left > 0 && openNow && !extFresh)
         planned.push({ key: `tglast:${id}:${dlm[1]}`, title: `#нагадування: ${name}`, job: replyJob("last", left) });
       else why.push("tglast — напередодні дедлайну, 18:00–22:00, запис відкритий і є місця");
     }
@@ -857,7 +900,9 @@ export default async function handler(req, res) {
     const closeDay = dm ? dm[1] : addDays(date, -1);
     const closeMin = dm ? Number(dm[2]) * 60 + Number(dm[3]) : 22 * 60;
     const closeDue = nowB.date === closeDay && nowMin >= closeMin;
-    if (closeDue) planned.push({ key: `close:${id}`, tag: tag("close"), msgs: build("close", tr), url: goTo(id, GO.close) });
+    // c20: після «запис продовжено» — свій ключ на кожен новий дедлайн, тож
+    // «Набір завершено» прийде знову, за новим.
+    if (closeDue) planned.push({ key: extHappened ? `close:${id}:${curDl}` : `close:${id}`, tag: tag("close"), msgs: build("close", tr), url: goTo(id, GO.close) });
     else why.push(`close — потрібен день ${closeDay} після ${hhmm(closeMin)} · зараз ${nowB.date} ${hhmm(nowMin)}`);
 
     if (days === 0) {
@@ -933,6 +978,13 @@ export default async function handler(req, res) {
     }
   }
 
+  // c20: запам'ятати дедлайни (лише справжній прохід, не ?debug=1). Поїздки,
+  // яких уже немає чи які давно минули, — забуваємо.
+  if (AC && !debug) {
+    const alive = new Set((trips || []).filter((r) => r && r.data && String(r.data.date || "") >= addDays(nowB.date, -7)).map((r) => String(r.id)));
+    for (const k of Object.keys(DLnext)) if (!alive.has(k)) { delete DLnext[k]; dlChanged = true; }
+    if (dlChanged) await saveDeadlines(AE, DLnext).catch(() => {});
+  }
   // c17: тижневий звіт (неділя 19:00) і резервна копія (неділя з 03:00).
   if (AC && weekDue(AC, nowA)) {
     planned.push({ key: `week:${nowB.date}`, tag: "week", admin: true, url: "/", mustPrepare: true,

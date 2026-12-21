@@ -1,4 +1,12 @@
-// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a3 ═══
+// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a4 ═══
+// a4 (v171) — «ЗАПИС ПРОДОВЖЕНО». Організатор переніс дедлайн на пізніше, коли
+//   запис уже відкритий, — годинник (c20) помічає це за 5 хвилин і:
+//   • відповідає на анонс #приміткою «Запис до групи продовжено до суботи,
+//     09.01, 22:00 ⏳» (з 08:00 до 22:00);
+//   • виправляє дату дедлайну у своєму анонсі (готовий пост чи текст v168);
+//   • надсилає «Запис продовжено» тим, хто ще не записаний (з 07:00 до 22:00);
+//   • за новим дедлайном знову надсилає «Набір завершено».
+//   Відомі дедлайни поїздок — tg_settings «auto_dl».
 // a3 (v170) — #примітка і #нагадування: бот сам відповідає на анонс у гілці
 //   анонсів (тексти організатора з його PDF). #примітка — «Нас вже N, а це
 //   означає що поїздка 100% відбудеться 🎉», коли підтверджених стало не менше
@@ -46,7 +54,7 @@
 // Телефони напряму ці таблиці не читають: лише сервер, службовим ключем.
 // ═══════════════════════════════════════════════════════════════════
 
-export const AUTO_VERSION = "a3";
+export const AUTO_VERSION = "a4";
 const TZ = "Europe/Berlin";
 const TG = "https://api.telegram.org";
 
@@ -61,6 +69,7 @@ export const AUTO_DEFAULTS = Object.freeze({
   remindOn: true,                              // v169: понеділок тижня поїздки, 18:00 — «Ще можна записатися»
   noteOn: true,                                // v170: #примітка «поїздка 100% відбудеться» — відповідь на анонс
   lastCallOn: true,                            // v170: #нагадування напередодні дедлайну о 18:00 — відповідь на анонс
+  extOn: true,                                 // v171: дедлайн перенесли на пізніше — #примітка, дата в анонсі, push
   minOn: true, minPeople: 3, minHour: 18,      // мінімум учасників — за 2 дні до поїздки
   wlOn: true,                                  // черга очікування
   weekOn: true,                                // тижневий звіт щонеділі о 19:00
@@ -178,7 +187,7 @@ export function tripPhase(tr, nowB) {
 const published = (tr) => tr && tr.draft !== true && tr.archived !== true;
 
 // ── Налаштування (tg_settings) ──────────────────────────────────────
-const KV_KEYS = ["auto", "auto_sched", "auto_backup", "auto_week"];
+const KV_KEYS = ["auto", "auto_sched", "auto_backup", "auto_week", "auto_dl"];
 const parseJson = (s, d) => { try { const v = JSON.parse(String(s || "")); return v && typeof v === "object" ? v : d; } catch { return d; } };
 const intIn = (v, a, b, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= a && n <= b ? n : d; };
 export function normCfg(raw) {
@@ -187,7 +196,7 @@ export function normCfg(raw) {
   return {
     annOn: b("annOn"), annTopic: intIn(r.annTopic, 0, 2147483647, 0), annLink: clean(r.annLink, 200),
     thanksOn: b("thanksOn"),
-    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), remindOn: b("remindOn"), noteOn: b("noteOn"), lastCallOn: b("lastCallOn"),
+    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), remindOn: b("remindOn"), noteOn: b("noteOn"), lastCallOn: b("lastCallOn"), extOn: b("extOn"),
     schedOn: b("schedOn"), schedTopic: intIn(r.schedTopic, 0, 2147483647, 0), schedLink: clean(r.schedLink, 200),
     minOn: b("minOn"), minPeople: intIn(r.minPeople, 1, 50, AUTO_DEFAULTS.minPeople), minHour: intIn(r.minHour, 6, 22, AUTO_DEFAULTS.minHour),
     wlOn: b("wlOn"), weekOn: b("weekOn"), fbOn: b("fbOn"), backupOn: b("backupOn"),
@@ -195,15 +204,16 @@ export function normCfg(raw) {
 }
 // Усе з tg_settings, що стосується автоматизацій: { cfg, stored, sched, backup, week, posts, error }.
 export async function loadAuto(E, withPosts = false) {
-  const out = { cfg: normCfg(null), stored: false, sched: {}, backup: {}, week: {}, posts: {}, ends: {}, error: "" };
+  const out = { cfg: normCfg(null), stored: false, sched: {}, backup: {}, week: {}, posts: {}, ends: {}, dl: {}, error: "" };
   try {
-    const keys = withPosts ? "or=(key.in.(auto,auto_sched,auto_backup,auto_week),key.like.auto_post*,key.like.auto_end*)" : `key=in.(${KV_KEYS.join(",")})`;
+    const keys = withPosts ? "or=(key.in.(auto,auto_sched,auto_backup,auto_week,auto_dl),key.like.auto_post*,key.like.auto_end*)" : `key=in.(${KV_KEYS.join(",")})`;
     const rows = (await db(E, "GET", `tg_settings?${keys}&select=key,value,updated_at`)) || [];
     for (const x of rows) {
       if (x.key === "auto") { out.cfg = normCfg(parseJson(x.value, {})); out.stored = true; }
       else if (x.key === "auto_sched") out.sched = parseJson(x.value, {});
       else if (x.key === "auto_backup") out.backup = parseJson(x.value, {});
       else if (x.key === "auto_week") out.week = parseJson(x.value, {});
+      else if (x.key === "auto_dl") out.dl = parseJson(x.value, {});
       else if (x.key.startsWith("auto_post:")) out.posts[x.key.slice(10)] = parseJson(x.value, {});
       else if (x.key.startsWith("auto_end:")) out.ends[x.key.slice(9)] = parseJson(x.value, {});
     }
@@ -1649,6 +1659,89 @@ export async function postAnnReply(E, T, cfg, id, tr, kind, n, nowB) {
   return { ok: true, msg, reply: asReply, link: msgLink(T, cfg.annTopic, msg) };
 }
 
+// ── «Запис продовжено» (a4, v171) ───────────────────────────────────
+// Дедлайн — рядок «2027-01-09T22:00» (берлінський час, як вписує організатор).
+const WD_GEN = { uk: ["неділі", "понеділка", "вівторка", "середи", "четверга", "п'ятниці", "суботи"], ru: ["воскресенья", "понедельника", "вторника", "среды", "четверга", "пятницы", "субботы"], en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] };
+// «суботи, 09.01, 22:00»
+export function dlText(dl, lang = "uk") {
+  const m = String(dl || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return "";
+  return `${(WD_GEN[lang] || WD_GEN.uk)[dowOf(`${m[1]}-${m[2]}-${m[3]}`)]}, ${m[3]}.${m[2]}, ${m[4]}:${m[5]}`;
+}
+export const extNoteText = (dl) => `#примітка\n\nЗапис до групи продовжено до __${dlText(dl)}__ ⏳\n\n*Хто не встиг - саме час записатися! ✍️*`;
+export const EXT_MSG = (tr, dl) => ({
+  uk: { title: "Запис продовжено", body: `${whenOf(tr, "uk")} · ${titleOf(tr, "uk")}: запис продовжено до ${dlText(dl, "uk")}. Встигніть записатися!` },
+  en: { title: "Sign-up extended", body: `${whenOf(tr, "en")} · ${titleOf(tr, "en")}: sign-up extended until ${dlText(dl, "en")}. There's still time!` },
+  ru: { title: "Запись продлена", body: `${whenOf(tr, "ru")} · ${titleOf(tr, "ru")}: запись продлена до ${dlText(dl, "ru")}. Успейте записаться!` },
+});
+// У тексті анонсу міняємо старий дедлайн («п'ятниці, 08.01, 22:00» чи «08.01, 22:00»)
+// на новий. Не знайшли — null (анонс не чіпаємо).
+export function swapDeadline(text, oldDl, newDl) {
+  const o = String(oldDl || "").match(/^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  const n = String(newDl || "").match(/^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!o || !n || !text) return null;
+  const re = new RegExp(`(неділі|понеділка|вівторка|середи|четверга|п['’]ятниці|суботи)?(,?\\s*)${o[2]}\\.${o[1]}(\\.\\d{2,4})?(,?\\s*(?:о\\s*)?)${o[3]}:${o[4]}`, "i");
+  if (!re.test(text)) return null;
+  const nd = new Date(`${String(newDl).slice(0, 10)}T12:00:00Z`).getUTCDay();
+  const y4 = String(newDl).slice(0, 4);
+  return text.replace(re, (m0, wd, sep1, yr, sep2) => `${wd ? WD_GEN.uk[nd] : ""}${sep1}${n[2]}.${n[1]}${yr ? `.${yr.length > 3 ? y4 : y4.slice(2)}` : ""}${sep2}${n[3]}:${n[4]}`);
+}
+// Виправити дату у власному анонсі бота. Повертає рядок для звіту годинника.
+async function extEditAnnouncement(E, T, cfg, id, tr, S, oldDl, newDl, nowB) {
+  const st = (S.states && S.states[`anons-${id}`]) || {};
+  const ph = tripPhase(tr, nowB);
+  const kb = { inline_keyboard: [[{ text: ph === "open" ? "✍️ Записатися в застосунку" : "📱 Деталі в застосунку", url: tripLink(id, ph === "open" ? "booking" : "") }]] };
+  if (st.pub && st.pub.msg && !st.pub.text && !st.pub.unknown) {
+    const ver = ((S.cache.drafts && S.cache.drafts[`anons-${id}`]) || []).find((d) => d.v === Number(st.pub.v) && d.stage === "post");
+    const base = st.pub.curText || (st.edit && Number(st.edit.v) === Number(st.pub.v) && st.edit.text) || (ver && ver.text) || "";
+    const md = swapDeadline(base, oldDl, newDl);
+    if (!md) return "дату в анонсі не знайшов — анонс без змін";
+    const html = mdToHtml(md);
+    const long = Boolean(st.pub.msg2);
+    const j = long
+      ? await tgCall(T.bot, "editMessageText", { chat_id: T.group, message_id: Number(st.pub.msg2), text: html || mdPlain(md), ...(html ? { parse_mode: "HTML" } : {}), link_preview_options: NO_PREVIEW, reply_markup: kb })
+      : await tgCall(T.bot, "editMessageCaption", { chat_id: T.group, message_id: Number(st.pub.msg), caption: html || mdPlain(md), ...(html ? { parse_mode: "HTML" } : {}), reply_markup: kb });
+    if (!(j && j.ok)) return `анонс не виправлено: ${tgWhy(j)}`;
+    S.states[`anons-${id}`] = { ...st, pub: { ...st.pub, curText: md } };
+    await ppSave(E, `anons-${id}`, S.states[`anons-${id}`]).catch(() => {});
+    return "дату в анонсі виправлено";
+  }
+  const tp = S.textPosts && S.textPosts[id];
+  if (tp && tp.msg) {
+    const txt = swapDeadline(tp.curText || postTextOf(tr), oldDl, newDl);
+    if (!txt) return "дату в анонсі не знайшов — анонс без змін";
+    const j = await tgCall(T.bot, "editMessageText", { chat_id: T.group, message_id: Number(tp.msg), text: tgText(txt), link_preview_options: NO_PREVIEW, reply_markup: kb });
+    if (!(j && j.ok)) return `анонс не виправлено: ${tgWhy(j)}`;
+    await putKV(E, `auto_post:${id}`, { ...tp, curText: txt }).catch(() => {});
+    return "дату в анонсі виправлено";
+  }
+  return "анонс публікували вручну — його бот не змінює";
+}
+// #примітка «Запис продовжено» + виправлена дата в анонсі.
+export async function postExtension(E, T, cfg, id, tr, oldDl, newDl, nowB) {
+  if (!cfg.annTopic) return { ok: false, why: "не вказано гілку для анонсів" };
+  let S = null;
+  try { S = await ppLoad(E); } catch { S = null; }
+  const ref = annRefOf(S, id);
+  const asReply = Boolean(ref && (!ref.thread || ref.thread === cfg.annTopic));
+  let md = extNoteText(newDl);
+  if (!asReply) { const parts = md.split("\n\n"); md = [parts[0], `📆 **${whenOf(tr, "uk")}: ${titleOf(tr)}**`, ...parts.slice(1)].join("\n\n"); }
+  const html = mdToHtml(md);
+  const ph = tripPhase(tr, nowB);
+  const params = {
+    chat_id: T.group, message_thread_id: cfg.annTopic, text: html || mdPlain(md), ...(html ? { parse_mode: "HTML" } : {}), link_preview_options: NO_PREVIEW,
+    reply_markup: { inline_keyboard: [[{ text: ph === "open" ? "✍️ Записатися в застосунку" : "📱 Деталі в застосунку", url: tripLink(id, ph === "open" ? "booking" : "") }]] },
+    ...(asReply ? { reply_parameters: { message_id: ref.msg, allow_sending_without_reply: true } } : {}),
+  };
+  const j = await tgCall(T.bot, "sendMessage", params);
+  if (!(j && j.ok)) return { ok: false, unknown: Boolean(j && j.net), why: tgWhy(j) };
+  let edit = "";
+  try { edit = S ? await extEditAnnouncement(E, T, cfg, id, tr, S, oldDl, newDl, nowB) : ""; } catch (e) { edit = `анонс не виправлено: ${String((e && e.message) || e).slice(0, 80)}`; }
+  return { ok: true, msg: j.result && j.result.message_id, reply: asReply, edit, link: msgLink(T, cfg.annTopic, j.result && j.result.message_id) };
+}
+// Відомі дедлайни (auto_dl): { <поїздка>: { d, prev, extAt } }.
+export async function saveDeadlines(E, map) { await putKV(E, "auto_dl", map); }
+
 // ── Кнопки організатора (через api/tg.js, дія «auto», з PIN) ──────────
 // Повертає { status, j }.
 export async function autoAction(E, body, ctx = {}) {
@@ -1741,7 +1834,7 @@ export default async function handler(req, res) {
     out["налаштування"] = au.stored ? "збережено" : "типові (ще не змінювались)";
     out["гілка анонсів"] = au.cfg.annTopic ? "вказано" : "не вказано";
     out["гілка розкладу"] = au.cfg.schedTopic ? "вказано" : "не вказано";
-    out["увімкнено"] = ["annOn", "schedOn", "ppOn", "ppAnons", "ppFakty", "ppZvit", "ppKal", "remindOn", "noteOn", "lastCallOn", "minOn", "wlOn", "weekOn", "fbOn", "backupOn"].filter((k) => au.cfg[k]).join(", ");
+    out["увімкнено"] = ["annOn", "schedOn", "ppOn", "ppAnons", "ppFakty", "ppZvit", "ppKal", "remindOn", "noteOn", "lastCallOn", "extOn", "minOn", "wlOn", "weekOn", "fbOn", "backupOn"].filter((k) => au.cfg[k]).join(", ");
     try {
       const S = await ppLoad(E);
       out["готові пости"] = S.cache.at ? `тека переглянута ${S.cache.at.slice(0, 16).replace("T", " ")} UTC · постів ${Object.keys(S.cache.drafts || {}).length}` : "тека ще не переглядалась";
