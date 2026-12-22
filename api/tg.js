@@ -1,4 +1,11 @@
-// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g8 ═══
+// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g9 ═══
+// g9 (v176) — ПРАВКА ТЕКСТУ ПОСТА ПРЯМО В TELEGRAM (логіка — у api/auto.js, a7):
+//      • кнопка «✏️ Змінити текст» під копією поста (callback «ppe:…») —
+//        бот надсилає організаторові теперішній текст з відкритою відповіддю;
+//      • відповідь організатора на копію чи на цей текст (і правка вже
+//        надісланої відповіді — тому webhook тепер слухає ще edited_message)
+//        — новий текст поста: до публікації — той, що вийде, після — у групі.
+//      Решта повідомлень у чаті з ботом, як і раніше, без відповіді.
 // g8 (v169) — «Готові пости»: кнопки організатора (дія auto, op pp_…) йдуть
 //      у api/auto.js (a2); сюди додано лише адресу сайту для сповіщень.
 // g7 (v168) — АВТОМАТИЗАЦІЇ (логіка — у api/auto.js):
@@ -134,10 +141,10 @@
 
 import crypto from "crypto";
 import zlib from "zlib";
-import { autoAction, loadAuto, wlMe, wlJoin, wlLeave, wlGate, wlPromote, fbMe, fbSend, missingTable as autoMissing } from "./auto.js";
+import { autoAction, loadAuto, wlMe, wlJoin, wlLeave, wlGate, wlPromote, fbMe, fbSend, missingTable as autoMissing, ppTgButton, ppTgMessage } from "./auto.js";
 
 export const config = { maxDuration: 30 };
-export const VERSION = "g7";
+export const VERSION = "g9";
 
 // g6: початок запису — понеділок о 18:00 «за два тижні» (берлінський час).
 // Те саме правило — openDayOf у push-cron.js і bookingOpenDay у App.jsx.
@@ -391,7 +398,8 @@ const isProd = () => !process.env.VERCEL_ENV || process.env.VERCEL_ENV === "prod
 // Webhook — адреса, куди Telegram шле «Start». Ставимо лише з основної
 // адреси сайту: тестова збірка Vercel не має перехоплювати бота.
 // g5: ще й натискання кнопок «Так» / «Ні» (callback_query).
-const HOOK_UPDATES = ["message", "chat_member", "callback_query"];
+// g9: ще edited_message — організатор виправив свою відповідь з текстом поста.
+const HOOK_UPDATES = ["message", "chat_member", "callback_query", "edited_message"];
 async function ensureHook(bot) {
   if (!isProd()) return { ok: false, why: "не основна збірка" };
   const want = appUrl(hookPath(bot));
@@ -670,11 +678,24 @@ export async function onUpdate(E, C, up) {
     } catch { /* звірка годинника наздожене */ }
     return null;
   }
+  // g9: «✏️ Змінити текст» під копією поста — правка тексту прямо в Telegram.
+  if (up && up.callback_query && /^ppe:/.test(String(up.callback_query.data || ""))) {
+    try { return await ppTgButton(E, { bot: C.bot, group: C.group }, up.callback_query); } catch { return null; }
+  }
   if (up && up.callback_query) return onButton(E, C, up.callback_query);
+  // g9: організатор виправив уже надіслану відповідь — ще раз міняємо текст поста.
+  if (up && up.edited_message) {
+    const em = up.edited_message;
+    if (!em.chat || em.chat.type !== "private" || !em.from || em.from.is_bot) return null;
+    try { return await ppTgMessage(E, { bot: C.bot, group: C.group }, em); } catch { return null; }
+  }
   const msg = up && up.message;
   if (!msg || !msg.chat || msg.chat.type !== "private" || !msg.from || msg.from.is_bot) return null;
   const text = String(msg.text || "").trim();
-  if (!/^\/start\b/.test(text)) return null;
+  if (!/^\/start\b/.test(text)) {
+    // g9: відповідь організатора на копію поста — новий текст поста (решта — без відповіді).
+    try { return await ppTgMessage(E, { bot: C.bot, group: C.group }, msg); } catch { return null; }
+  }
   const lang = langOf(msg.from);
   const L = BOT_TXT[lang];
   const nonce = text.split(/\s+/)[1] || "";
