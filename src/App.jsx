@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v176 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v178 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v176";
+const APP_VERSION = "v178";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -8619,6 +8619,9 @@ function TopicField({ which, cfg, pin, onCfg, label, hint }) {
 // правити («Редагувати текст у групі») — у групі його змінює бот.
 // v176 (a7, g9): текст можна правити й прямо в Telegram — «✏️ Змінити текст»
 // під копією чи відповідь на копію (логіка — api/auto.js, ppTgMessage).
+// v178 (a9, g10): «Публікую сам» (it.manual) — бот не публікує: шле готовий
+// пост, організатор пересилає його в гілку як заплановане й править своїм
+// редактором Telegram; бот упізнає пост у групі. «Вже опубліковано» — вручну.
 //
 // Розмітка тексту — та сама, що на сервері (mdToHtml у api/auto.js):
 //   **жирний**  __підкреслений__  *курсив*  ~~закреслений~~
@@ -8727,8 +8730,22 @@ const ppBtnMain = { ...autoBtn, background: C.green, color: "#fff", border: `1.5
 const ppTa = { width: "100%", boxSizing: "border-box", border: `1px solid ${C.line}`, borderRadius: 10, padding: "9px 10px", fontSize: 14.5, fontFamily: "inherit", background: "#fff", color: C.ink, lineHeight: 1.45, resize: "vertical" };
 
 // v175: копія затвердженого поста — у приватному чаті організатора з ботом.
-function PpCopyLine({ copy }) {
+function PpCopyLine({ copy, manual }) {
   const bad = copy.state === "failed" || copy.state === "retry";
+  // v178: «Публікую сам» — це вже не копія, а готовий пост для пересилання.
+  if (manual) {
+    const t = copy.state === "sent"
+      ? `Готовий пост — у вашому чаті з ботом${copy.to ? ` (Telegram: ${copy.to})` : ""}, з короткою інструкцією. Перешліть його в гілку як заплановане — тоді змінювати його зможете самі, як звичайне повідомлення.`
+      : copy.state === "wait"
+        ? "Готовий пост надішлю у ваш чат з ботом протягом 5 хвилин."
+        : copy.state === "retry"
+          ? `Готовий пост у Telegram поки не надіслав: ${copy.why}. Спробую ще раз за 5 хвилин.`
+          : copy.state === "failed"
+            ? `Готовий пост у Telegram не надіслав: ${copy.why}. Наступна спроба — за кілька годин.`
+            : "";
+    if (!t) return null;
+    return <p data-pp="copy" data-pp-copy={copy.state} style={{ margin: "0 0 8px", fontSize: 12.5, lineHeight: 1.5, color: bad ? C.rasp : C.inkSoft }}>📮 {t}</p>;
+  }
   const text = copy.state === "sent"
     ? `Копія — у вашому чаті з ботом${copy.to ? ` (Telegram: ${copy.to})` : ""}: картинка, текст і кнопка, як буде в групі. Текст можна правити й там — кнопка «✏️ Змінити текст» під копією.`
     : copy.state === "wait"
@@ -8750,7 +8767,7 @@ function PostDetail({ it, pin, onChanged }) {
   const inGroup = it.status === "published" && it.pub && Number(it.pub.v) === (d && d.v) && typeof it.pub.curText === "string" && it.pub.curText ? it.pub.curText : "";
   const baseText = d && d.stage === "post" ? (inGroup || (it.edit && Number(it.edit.v) === d.v && it.edit.text ? it.edit.text : d.text)) : "";
   // v175: опублікований ботом пост можна правити — у групі його змінює бот.
-  const canRetext = Boolean(d && d.stage === "post" && it.status === "published" && it.pub && Number(it.pub.msg) > 0 && !it.pub.text && !it.pub.unknown && Number(it.pub.v) === d.v);
+  const canRetext = Boolean(d && d.stage === "post" && it.status === "published" && it.pub && Number(it.pub.msg) > 0 && !it.pub.text && !it.pub.unknown && !it.pub.manual && Number(it.pub.v) === d.v);
   const oneMsg = canRetext && !(Number(it.pub.msg2) > 0);
   const [draft, setDraft] = useState(baseText);
   const [comment, setComment] = useState("");
@@ -8907,7 +8924,7 @@ function PostDetail({ it, pin, onChanged }) {
           )}
           {mode === "" && it.status === "need_approval" && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-              <button data-pp="approve" onClick={() => call("pp_approve", {}, `Затверджено — вийде ${ppWhen(it)}.`)} disabled={Boolean(busy) || !d.image.ready} style={{ ...ppBtnMain, opacity: d.image.ready ? 1 : 0.55 }}><Check size={14} /> Затвердити</button>
+              <button data-pp="approve" onClick={() => call("pp_approve", {}, it.manual ? "Затверджено — готовий пост за кілька хвилин прийде в чат з ботом." : `Затверджено — вийде ${ppWhen(it)}.`)} disabled={Boolean(busy) || !d.image.ready} style={{ ...ppBtnMain, opacity: d.image.ready ? 1 : 0.55 }}><Check size={14} /> Затвердити</button>
               <button data-pp="edit-open" onClick={() => setMode("edit")} disabled={Boolean(busy)} style={autoBtn}><Pencil size={14} /> Редагувати текст</button>
               <button data-pp="rework-open" onClick={() => setMode("rework")} disabled={Boolean(busy)} style={autoBtn}><RotateCcw size={14} /> Переробити</button>
             </div>
@@ -8915,11 +8932,14 @@ function PostDetail({ it, pin, onChanged }) {
           {mode === "" && it.status === "approved" && (
             <>
               <p data-pp="scheduled" style={{ margin: "10px 0 8px", fontSize: 13.5, color: C.greenDark, fontWeight: 700, lineHeight: 1.45 }}>
-                {it.due ? (it.imageReady ? "Виходить зараз — протягом кількох хвилин." : "Чекаю, поки картинка ляже на Диск.") : `Вийде ${ppWhen(it)}.`}
+                {it.manual
+                  ? (it.kind === "kalendar" ? "Перешліть календар з чату з ботом у гілку «Календар/розклад» — бот сам закріпить." : it.due ? "Час виходу настав — якщо ще не запланували, перешліть пост з чату з ботом." : `Запланувати на ${ppWhen(it)} — перешліть готовий пост з чату з ботом.`)
+                  : it.due ? (it.imageReady ? "Виходить зараз — протягом кількох хвилин." : "Чекаю, поки картинка ляже на Диск.") : `Вийде ${ppWhen(it)}.`}
               </p>
-              {it.copy && it.copy.state && <PpCopyLine copy={it.copy} />}
+              {it.copy && it.copy.state && <PpCopyLine copy={it.copy} manual={it.manual} />}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button data-pp="now" onClick={() => { if (window.confirm("Опублікувати цей пост у групі зараз?")) call("pp_now", {}, (j) => `Опубліковано${j.note ? ` (${j.note})` : ""}.`, 60000); }} disabled={Boolean(busy)} style={ppBtnMain}><Send size={14} /> {busy === "pp_now" ? "Публікую…" : "Опублікувати зараз"}</button>
+                {it.manual && <button data-pp="mark" onClick={() => { if (window.confirm("Пост уже в групі? Позначити як опублікований?")) call("pp_mark", {}, "Позначено як опублікований."); }} disabled={Boolean(busy)} style={autoBtn}><Check size={14} /> Вже опубліковано</button>}
+                {!it.manual && <button data-pp="now" onClick={() => { if (window.confirm("Опублікувати цей пост у групі зараз?")) call("pp_now", {}, (j) => `Опубліковано${j.note ? ` (${j.note})` : ""}.`, 60000); }} disabled={Boolean(busy)} style={ppBtnMain}><Send size={14} /> {busy === "pp_now" ? "Публікую…" : "Опублікувати зараз"}</button>}
                 <button data-pp="edit-open" onClick={() => setMode("edit")} disabled={Boolean(busy)} style={autoBtn}><Pencil size={14} /> Текст</button>
                 <button data-pp="unapprove" onClick={() => call("pp_unapprove", {}, "Затвердження скасовано.")} disabled={Boolean(busy)} style={autoBtn}>Скасувати затвердження</button>
               </div>
@@ -8938,8 +8958,11 @@ function PostDetail({ it, pin, onChanged }) {
           )}
           {it.status === "published" && it.pub && (
             <p data-pp="published" style={{ margin: "10px 0 0", fontSize: 13.5, color: C.greenDark, fontWeight: 700 }}>
-              Опубліковано {tgWhen(it.pub.at)}{it.pub.pinned ? " і закріплено" : ""}.{it.pub.link ? <> <a href={it.pub.link} target="_blank" rel="noreferrer" style={{ color: C.greenDark }}>Відкрити в Telegram</a></> : null}
+              Опубліковано{it.pub.manual ? " вами" : ""} {tgWhen(it.pub.at)}{it.pub.pinned ? " і закріплено" : ""}.{it.pub.link ? <> <a href={it.pub.link} target="_blank" rel="noreferrer" style={{ color: C.greenDark }}>Відкрити в Telegram</a></> : null}
               {it.pub.note ? <span style={{ display: "block", color: C.yellowInk, fontWeight: 600, marginTop: 4 }}>{it.pub.note}</span> : null}
+              {it.pub.manual ? <span data-pp="own" style={{ display: "block", color: C.inkSoft, fontWeight: 600, marginTop: 4 }}>Це ваше повідомлення — змінюйте його в Telegram (утримати → «Змінити»). Ваші зміни бот передасть Claude, щоб наступні тексти були ближчі до вашого стилю.</span> : null}
+              {it.pub.manual && it.pub.fwd ? <span data-pp="fwd" style={{ display: "block", color: C.rasp, fontWeight: 600, marginTop: 4 }}>Пост переслано з підписом «Переслано від…» — Telegram не дасть його змінити. Щоб правити, видаліть його в групі й перешліть ще раз зі «Сховати ім'я відправника».</span> : null}
+              {it.pub.manual && it.pub.by === "you-mark" ? <button data-pp="unmark" onClick={() => call("pp_unmark", {}, "Позначку знято.")} disabled={Boolean(busy)} style={{ ...autoBtn, marginTop: 8 }}>Скасувати позначку</button> : null}
             </p>
           )}
           {it.status === "claude_rework" && it.rework && <p style={{ margin: "10px 0 0", fontSize: 13, color: C.inkSoft, lineHeight: 1.5 }}>Переробляю: «{it.rework.comment}»</p>}
@@ -9010,7 +9033,7 @@ function PostsPanel({ pin, openSignal }) {
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: "block", fontSize: 14, fontWeight: 800, color: C.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{it.title}{it.kind !== "kalendar" && it.date ? <span style={{ color: C.muted, fontWeight: 600 }}> · {ppDay(it.date)}</span> : null}</span>
               <span data-pp-status={it.status} style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: it.todo === "you" ? C.rasp : it.status === "approved" || it.status === "published" ? C.greenDark : C.muted, marginTop: 1 }}>
-                {PP_STATUS[it.status] || it.status}{it.status === "approved" ? ` · вийде ${ppWhen(it)}` : it.todo === "you" && it.kind !== "kalendar" ? ` · вихід ${ppWhen(it)}` : ""}
+                {PP_STATUS[it.status] || it.status}{it.status === "approved" ? (it.manual ? (it.kind === "kalendar" ? " · перешліть у гілку" : ` · запланувати на ${ppWhen(it)}`) : ` · вийде ${ppWhen(it)}`) : it.todo === "you" && it.kind !== "kalendar" ? ` · вихід ${ppWhen(it)}` : ""}
               </span>
             </span>
             <span style={{ display: "flex", color: C.muted, transform: sel === it.key ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
@@ -9128,7 +9151,7 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
                   : <b style={{ color: C.rasp }}>Бот: {bot.why || "не відповідає"}.</b>}
               </div>
               <AutoRow k="pp" icon={<Sparkles size={16} />} title="Готові пости від Claude" on={cfg.ppOn} busy={busy === "ppOn"} onChange={(v) => toggle("ppOn", v)}
-                hint="Анонс (пн 18:00, коли відкривається запис), «Цікаві факти» (вт 16:00 тижня поїздки), звіт (21:00 у день поїздки) і календар місяця. Claude готує картинку й текст, ви затверджуєте в «Готових постах» — бот публікує сам.">
+                hint="Анонс (пн 18:00, коли відкривається запис), «Цікаві факти» (вт 16:00 тижня поїздки), звіт (21:00 у день поїздки) і календар місяця. Claude готує картинку й текст, ви затверджуєте в «Готових постах». Далі — дивіться перемикач нижче: публікуєте самі через «Заплановані» Telegram чи бот публікує сам.">
                 {cfg.ppOn && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
                     {[["ppAnons", "Анонс"], ["ppFakty", "Цікаві факти"], ["ppZvit", "Звіт"], ["ppKal", "Календар"]].map(([k, n]) => (
@@ -9141,11 +9164,20 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
                 )}
                 {cfg.ppOn && (
                   <div data-auto="pp-copy" style={{ marginTop: 10 }}>
-                    <button data-auto-kind="ppCopy" onClick={() => toggle("ppCopy", !cfg.ppCopy)} disabled={Boolean(busy)} aria-pressed={Boolean(cfg.ppCopy)}
+                    {/* v178: «Публікую сам» — бот не публікує, шле готовий пост для пересилання. */}
+                    <button data-auto-kind="ppManual" onClick={() => toggle("ppManual", !cfg.ppManual)} disabled={Boolean(busy)} aria-pressed={Boolean(cfg.ppManual)}
+                      style={{ border: `1.5px solid ${cfg.ppManual ? C.green : C.line}`, background: cfg.ppManual ? C.greenSoft : "#fff", color: cfg.ppManual ? C.greenDark : C.muted, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      {cfg.ppManual ? <Check size={12} /> : null}Публікую сам через «Заплановані»
+                    </button>
+                    <p style={{ margin: "5px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>{cfg.ppManual
+                      ? "Щойно затвердите пост — бот надішле вам у чат з ботом готовий пост і коротку інструкцію. Ви пересилаєте його в гілку як заплановане (зі «Сховати ім'я відправника»), і пост стає вашим повідомленням: змінюєте його рідним редактором Telegram — і в «Запланованих», і після виходу. Бот сам упізнає пост у групі. Кнопку «Записатися» замінює посилання в тексті."
+                      : "Вимкнено: бот публікує затверджені пости сам, у свій час. Змінити пост бота в Telegram можна лише через бота (відповіддю на копію)."}</p>
+                    {!cfg.ppManual && <div style={{ marginTop: 10 }}><button data-auto-kind="ppCopy" onClick={() => toggle("ppCopy", !cfg.ppCopy)} disabled={Boolean(busy)} aria-pressed={Boolean(cfg.ppCopy)}
                       style={{ border: `1.5px solid ${cfg.ppCopy ? C.green : C.line}`, background: cfg.ppCopy ? C.greenSoft : "#fff", color: cfg.ppCopy ? C.greenDark : C.muted, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
                       {cfg.ppCopy ? <Check size={12} /> : null}Копія мені в Telegram
                     </button>
                     <p style={{ margin: "5px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Щойно затвердите пост — бот надішле вам у чат з ботом точну копію (картинка, текст, кнопка) і рядок, коли й у яку гілку він вийде. Ставити пости в «Заплановані повідомлення» Telegram ботам не дозволяє — це найближча заміна. Текст можна правити прямо в Telegram: кнопка «✏️ Змінити текст» під копією (або відповідь на копію виправленим текстом) — і до публікації, і після.</p>
+                    </div>}
                   </div>
                 )}
                 {msg.ppOn && autoNote(msg.ppOn.ok, msg.ppOn.text, "ppOn")}
