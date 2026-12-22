@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v174 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v175 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v174";
+const APP_VERSION = "v175";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -8614,6 +8614,9 @@ function TopicField({ which, cfg, pin, onCfg, label, hint }) {
 // кладе в теку «Готові пости» на Диску. Тут організатор бачить їх так, як
 // побачить група, обирає картинку, затверджує, просить переробити чи сам
 // править текст. Затверджене бот публікує в свій час (api/auto.js, a2).
+// v175 (a6): щойно затвердили — бот шле організаторові копію в приватний
+// чат (рядок «Копія — у вашому чаті з ботом»); опублікований пост можна
+// правити («Редагувати текст у групі») — у групі його змінює бот.
 //
 // Розмітка тексту — та сама, що на сервері (mdToHtml у api/auto.js):
 //   **жирний**  __підкреслений__  *курсив*  ~~закреслений~~
@@ -8721,12 +8724,32 @@ const ppWd = (iso) => { try { return ["нд", "пн", "вт", "ср", "чт", "�
 const ppBtnMain = { ...autoBtn, background: C.green, color: "#fff", border: `1.5px solid ${C.green}` };
 const ppTa = { width: "100%", boxSizing: "border-box", border: `1px solid ${C.line}`, borderRadius: 10, padding: "9px 10px", fontSize: 14.5, fontFamily: "inherit", background: "#fff", color: C.ink, lineHeight: 1.45, resize: "vertical" };
 
+// v175: копія затвердженого поста — у приватному чаті організатора з ботом.
+function PpCopyLine({ copy }) {
+  const bad = copy.state === "failed" || copy.state === "retry";
+  const text = copy.state === "sent"
+    ? `Копія — у вашому чаті з ботом${copy.to ? ` (Telegram: ${copy.to})` : ""}: картинка, текст і кнопка, як буде в групі.`
+    : copy.state === "wait"
+      ? "Копію в ваш чат з ботом надішлю протягом 5 хвилин."
+      : copy.state === "retry"
+        ? `Копію в Telegram поки не надіслав: ${copy.why}. Спробую ще раз за 5 хвилин.`
+        : copy.state === "failed"
+          ? `Копію в Telegram не надіслав: ${copy.why}. Наступна спроба — за кілька годин.`
+          : "";
+  if (!text) return null;
+  return <p data-pp="copy" data-pp-copy={copy.state} style={{ margin: "0 0 8px", fontSize: 12.5, lineHeight: 1.5, color: bad ? C.rasp : C.inkSoft }}>📩 {text}</p>;
+}
 function PostDetail({ it, pin, onChanged }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState(null);
   const [mode, setMode] = useState("");          // "" | "edit" | "rework"
   const d = it.latest;
-  const baseText = d && d.stage === "post" ? (it.edit && Number(it.edit.v) === d.v && it.edit.text ? it.edit.text : d.text) : "";
+  // v175: для опублікованого — те, що зараз у групі (правки й нова дата дедлайну).
+  const inGroup = it.status === "published" && it.pub && Number(it.pub.v) === (d && d.v) && typeof it.pub.curText === "string" && it.pub.curText ? it.pub.curText : "";
+  const baseText = d && d.stage === "post" ? (inGroup || (it.edit && Number(it.edit.v) === d.v && it.edit.text ? it.edit.text : d.text)) : "";
+  // v175: опублікований ботом пост можна правити — у групі його змінює бот.
+  const canRetext = Boolean(d && d.stage === "post" && it.status === "published" && it.pub && Number(it.pub.msg) > 0 && !it.pub.text && !it.pub.unknown && Number(it.pub.v) === d.v);
+  const oneMsg = canRetext && !(Number(it.pub.msg2) > 0);
   const [draft, setDraft] = useState(baseText);
   const [comment, setComment] = useState("");
   const [picks, setPicks] = useState(() => (it.choice && d && Number(it.choice.v) === d.v ? { ...(it.choice.picks || {}) } : {}));
@@ -8859,17 +8882,26 @@ function PostDetail({ it, pin, onChanged }) {
                 </>
               : <MdText text={baseText} />}
             <p data-pp="len" style={{ margin: "8px 0 0", fontSize: 12, color: len > PP_CAPTION ? C.rasp : C.muted, fontWeight: len > PP_CAPTION ? 700 : 500, lineHeight: 1.45 }}>
-              {len} / {PP_CAPTION} знаків{len > PP_CAPTION ? " — задовго для підпису під фото: бот опублікує фото й текст двома повідомленнями поспіль. Скоротіть, щоб вийшов один пост." : ""}
+              {len} / {PP_CAPTION} знаків{len > PP_CAPTION ? (oneMsg ? " — задовго: у групі цей пост — фото з підписом, а підпис буває до 1024 знаків. Скоротіть." : canRetext ? "" : " — задовго для підпису під фото: бот опублікує фото й текст двома повідомленнями поспіль. Скоротіть, щоб вийшов один пост.") : ""}
               {it.edit && Number(it.edit.v) === d.v && mode !== "edit" ? " · текст ви правили" : ""}
             </p>
             {d.remind && <p data-pp="remind" style={{ margin: "6px 0 0", fontSize: 12.5, color: C.inkSoft, lineHeight: 1.45 }}>Рядок для #нагадування напередодні дедлайну: «{d.remind}»</p>}
           </div>
           {mode === "edit" && (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-              <button data-pp="edit-save" onClick={async () => { const j = await call("pp_edit", { text: draft }, "Текст збережено."); if (j) setMode(""); }} disabled={Boolean(busy)} style={ppBtnMain}><Check size={14} /> Зберегти</button>
-              <button onClick={() => { setDraft(baseText); setMode(""); }} disabled={Boolean(busy)} style={autoBtn}>Скасувати</button>
-              {it.edit && Number(it.edit.v) === d.v && <button onClick={async () => { const j = await call("pp_edit", { text: "" }, "Повернуто текст Claude."); if (j) setMode(""); }} disabled={Boolean(busy)} style={autoBtn}><Undo2 size={14} /> Текст Claude</button>}
-            </div>
+            <>
+              <p data-pp="edit-hint" style={{ margin: "10px 0 0", fontSize: 12.5, color: C.inkSoft, lineHeight: 1.5 }}>
+                {canRetext
+                  ? "Збережете — бот одразу змінить цей пост у групі. Картинка й кнопка лишаються."
+                  : it.status === "approved" && it.copy
+                    ? "Збережете — вийде вже новий текст. Копію у вашому чаті з ботом оновлю протягом 5 хвилин."
+                    : "Збережете — бот опублікує вже новий текст."}
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                <button data-pp="edit-save" onClick={async () => { const j = await call("pp_edit", { text: draft }, (x) => (x.group ? `Пост у групі змінено.${x.note ? ` (${x.note})` : ""}` : "Текст збережено."), canRetext ? 45000 : 0); if (j) setMode(""); }} disabled={Boolean(busy)} style={ppBtnMain}><Check size={14} /> {canRetext ? "Змінити в групі" : "Зберегти"}</button>
+                <button onClick={() => { setDraft(baseText); setMode(""); }} disabled={Boolean(busy)} style={autoBtn}>Скасувати</button>
+                {it.edit && Number(it.edit.v) === d.v && <button data-pp="edit-claude" onClick={async () => { const j = await call("pp_edit", { text: "" }, (x) => (x.group ? "Повернуто текст Claude — і в групі теж." : "Повернуто текст Claude."), canRetext ? 45000 : 0); if (j) setMode(""); }} disabled={Boolean(busy)} style={autoBtn}><Undo2 size={14} /> Текст Claude</button>}
+              </div>
+            </>
           )}
           {mode === "" && it.status === "need_approval" && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
@@ -8883,6 +8915,7 @@ function PostDetail({ it, pin, onChanged }) {
               <p data-pp="scheduled" style={{ margin: "10px 0 8px", fontSize: 13.5, color: C.greenDark, fontWeight: 700, lineHeight: 1.45 }}>
                 {it.due ? (it.imageReady ? "Виходить зараз — протягом кількох хвилин." : "Чекаю, поки картинка ляже на Диск.") : `Вийде ${ppWhen(it)}.`}
               </p>
+              {it.copy && it.copy.state && <PpCopyLine copy={it.copy} />}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button data-pp="now" onClick={() => { if (window.confirm("Опублікувати цей пост у групі зараз?")) call("pp_now", {}, (j) => `Опубліковано${j.note ? ` (${j.note})` : ""}.`, 60000); }} disabled={Boolean(busy)} style={ppBtnMain}><Send size={14} /> {busy === "pp_now" ? "Публікую…" : "Опублікувати зараз"}</button>
                 <button data-pp="edit-open" onClick={() => setMode("edit")} disabled={Boolean(busy)} style={autoBtn}><Pencil size={14} /> Текст</button>
@@ -8895,6 +8928,11 @@ function PostDetail({ it, pin, onChanged }) {
               {autoNote(null, `Telegram не відповів під час публікації (${it.pub && tgWhen(it.pub.at)}) — гляньте в групу. Якщо поста немає — опублікуйте ще раз.`, "pp-check")}
               <button onClick={() => { if (window.confirm("Поста в групі справді немає? Опублікувати ще раз?")) call("pp_now", { again: true }, "Опубліковано.", 60000); }} disabled={Boolean(busy)} style={{ ...ppBtnMain, marginTop: 8 }}><Send size={14} /> Опублікувати ще раз</button>
             </>
+          )}
+          {mode === "" && canRetext && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+              <button data-pp="retext-open" onClick={() => setMode("edit")} disabled={Boolean(busy)} style={autoBtn}><Pencil size={14} /> Редагувати текст у групі</button>
+            </div>
           )}
           {it.status === "published" && it.pub && (
             <p data-pp="published" style={{ margin: "10px 0 0", fontSize: 13.5, color: C.greenDark, fontWeight: 700 }}>
@@ -9097,6 +9135,15 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
                         {cfg[k] ? <Check size={12} /> : null}{n}
                       </button>
                     ))}
+                  </div>
+                )}
+                {cfg.ppOn && (
+                  <div data-auto="pp-copy" style={{ marginTop: 10 }}>
+                    <button data-auto-kind="ppCopy" onClick={() => toggle("ppCopy", !cfg.ppCopy)} disabled={Boolean(busy)} aria-pressed={Boolean(cfg.ppCopy)}
+                      style={{ border: `1.5px solid ${cfg.ppCopy ? C.green : C.line}`, background: cfg.ppCopy ? C.greenSoft : "#fff", color: cfg.ppCopy ? C.greenDark : C.muted, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      {cfg.ppCopy ? <Check size={12} /> : null}Копія мені в Telegram
+                    </button>
+                    <p style={{ margin: "5px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Щойно затвердите пост — бот надішле вам у чат з ботом точну копію (картинка, текст, кнопка) і рядок, коли й у яку гілку він вийде. Ставити пости в «Заплановані повідомлення» Telegram ботам не дозволяє — це найближча заміна. Текст можна змінити й після публікації: «Готові пости» → «Редагувати текст у групі».</p>
                   </div>
                 )}
                 {msg.ppOn && autoNote(msg.ppOn.ok, msg.ppOn.text, "ppOn")}
