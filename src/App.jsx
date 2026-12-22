@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v175 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v176 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v175";
+const APP_VERSION = "v176";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -8617,6 +8617,8 @@ function TopicField({ which, cfg, pin, onCfg, label, hint }) {
 // v175 (a6): щойно затвердили — бот шле організаторові копію в приватний
 // чат (рядок «Копія — у вашому чаті з ботом»); опублікований пост можна
 // правити («Редагувати текст у групі») — у групі його змінює бот.
+// v176 (a7, g9): текст можна правити й прямо в Telegram — «✏️ Змінити текст»
+// під копією чи відповідь на копію (логіка — api/auto.js, ppTgMessage).
 //
 // Розмітка тексту — та сама, що на сервері (mdToHtml у api/auto.js):
 //   **жирний**  __підкреслений__  *курсив*  ~~закреслений~~
@@ -8728,7 +8730,7 @@ const ppTa = { width: "100%", boxSizing: "border-box", border: `1px solid ${C.li
 function PpCopyLine({ copy }) {
   const bad = copy.state === "failed" || copy.state === "retry";
   const text = copy.state === "sent"
-    ? `Копія — у вашому чаті з ботом${copy.to ? ` (Telegram: ${copy.to})` : ""}: картинка, текст і кнопка, як буде в групі.`
+    ? `Копія — у вашому чаті з ботом${copy.to ? ` (Telegram: ${copy.to})` : ""}: картинка, текст і кнопка, як буде в групі. Текст можна правити й там — кнопка «✏️ Змінити текст» під копією.`
     : copy.state === "wait"
       ? "Копію в ваш чат з ботом надішлю протягом 5 хвилин."
       : copy.state === "retry"
@@ -9143,7 +9145,7 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
                       style={{ border: `1.5px solid ${cfg.ppCopy ? C.green : C.line}`, background: cfg.ppCopy ? C.greenSoft : "#fff", color: cfg.ppCopy ? C.greenDark : C.muted, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
                       {cfg.ppCopy ? <Check size={12} /> : null}Копія мені в Telegram
                     </button>
-                    <p style={{ margin: "5px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Щойно затвердите пост — бот надішле вам у чат з ботом точну копію (картинка, текст, кнопка) і рядок, коли й у яку гілку він вийде. Ставити пости в «Заплановані повідомлення» Telegram ботам не дозволяє — це найближча заміна. Текст можна змінити й після публікації: «Готові пости» → «Редагувати текст у групі».</p>
+                    <p style={{ margin: "5px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Щойно затвердите пост — бот надішле вам у чат з ботом точну копію (картинка, текст, кнопка) і рядок, коли й у яку гілку він вийде. Ставити пости в «Заплановані повідомлення» Telegram ботам не дозволяє — це найближча заміна. Текст можна правити прямо в Telegram: кнопка «✏️ Змінити текст» під копією (або відповідь на копію виправленим текстом) — і до публікації, і після.</p>
                   </div>
                 )}
                 {msg.ppOn && autoNote(msg.ppOn.ok, msg.ppOn.text, "ppOn")}
