@@ -1,4 +1,7 @@
 // ═══ Tropa Club · api/push-cron.js · ВЕРСІЯ c20 ═══
+// c21 (v174) — Б1 «Ще можна записатися» тепер у СУБОТУ ПЕРШОГО ТИЖНЯ запису о 18:00
+//       (понеділок відкриття + 5 днів), а не в понеділок тижня поїздки; текст:
+//       «дата · назва: залишилося N місць. Якщо ще не записалися — самий час це зробити».
 // c20 (v171) — «ЗАПИС ПРОДОВЖЕНО». Годинник пам'ятає дедлайни поїздок
 //       (tg_settings «auto_dl»). Організатор переніс дедлайн на пізніше
 //       (щонайменше на годину), коли запис уже відкритий:
@@ -638,9 +641,9 @@ function build(kind, tr, extra) {
         en: { title: "Only a few spots left", body: `Only ${spotsWord(Number(e.n) || 0, "en")} left for ${whenAcc(tr, "en")} — ${name}. Hurry up!` },
         ru: { title: "Остаётся мало мест", body: `Осталось всего ${spotsWord(Number(e.n) || 0, "ru")} на ${whenAcc(tr, "ru")} — ${name}. Поторопитесь!` },
       },
-      // c18: понеділок тижня поїздки, 18:00 — тим, хто ще не записаний.
+      // c21: субота першого тижня запису, 18:00 — тим, хто ще не записаний.
       remind: {
-        uk: { title: "Ще можна записатися", body: `${when} · ${name}: залишилось ${spotsWord(Number(e.n) || 0, "uk")}. Якщо ще не записалися — самий час це зробити!` },
+        uk: { title: "Ще можна записатися", body: `${when} · ${name}: залишилося ${spotsWord(Number(e.n) || 0, "uk")}. Якщо ще не записалися — самий час це зробити` },
         en: { title: "There's still time to sign up", body: `${when} · ${name}: ${spotsWord(Number(e.n) || 0, "en")} left. If you haven't signed up yet, now's the time!` },
         ru: { title: "Ещё можно записаться", body: `${when} · ${name}: осталось ${spotsWord(Number(e.n) || 0, "ru")}. Если ещё не записались — самое время это сделать!` },
       },
@@ -822,11 +825,14 @@ export default async function handler(req, res) {
     const left = spots - (taken[id] || 0);
     // c18: лише тим, хто ще не записаний (решті «поспішіть» ні до чого).
     const notBooked = async (p) => { p.endpoints = { except: await bookedEndpoints(AE, id) }; };
-    // Б1 (c18): понеділок тижня поїздки, з 18:00 до 22:00 — «Ще можна записатися».
-    const remindDue = Boolean(AC && AC.remindOn) && new Date(`${nowB.date}T12:00:00Z`).getUTCDay() === 1
-      && nowMin >= 18 * 60 && nowMin < 22 * 60 && days >= 1 && days <= 6 && spots > 0 && left > 0 && tripPhase(tr, nowA) === "open";
-    if (remindDue) planned.push({ key: `remind:${id}:${nowB.date}`, tag: tag("remind"), msgs: build("remind", tr, { n: left }), url: goTo(id, "booking"), prepare: notBooked, alsoClaim: left <= LOW_SPOTS ? [`low:${id}`] : [] });
-    else if (AC && AC.remindOn) why.push("remind — понеділок тижня поїздки, 18:00–22:00, запис відкритий і є місця");
+    // Б1 (c21): субота першого тижня запису — запис відкривається в понеділок
+    // о 18:00 (openDayOf), отже субота = понеділок + 5 днів; з 18:00 до 22:00
+    // (годинник ходить раз на 5 хв). Раніше (c18–c20) — понеділок тижня поїздки.
+    const remindDay = openDayOf(date) ? addDays(openDayOf(date), 5) : "";
+    const remindDue = Boolean(AC && AC.remindOn) && remindDay !== "" && nowB.date === remindDay
+      && nowMin >= 18 * 60 && nowMin < 22 * 60 && days >= 1 && spots > 0 && left > 0 && tripPhase(tr, nowA) === "open";
+    if (remindDue) planned.push({ key: `remind:${id}:${remindDay}`, tag: tag("remind"), msgs: build("remind", tr, { n: left }), url: goTo(id, "booking"), prepare: notBooked, alsoClaim: left <= LOW_SPOTS ? [`low:${id}`] : [] });
+    else if (AC && AC.remindOn) why.push(`remind — субота першого тижня запису (${remindDay || "?"}), 18:00–22:00, запис відкритий і є місця`);
     if (days >= 0 && spots > 0 && left > 0 && left <= LOW_SPOTS) {
       if (spotsQuiet) why.push(`low — вільних ${left}, але з 22:00 до 07:00 не надсилаємо: піде о 07:00`);
       else if (!remindDue) planned.push({ key: `low:${id}`, tag: tag("low"), msgs: build("low", tr, { n: left }), url: goTo(id, GO.low), prepare: notBooked });
