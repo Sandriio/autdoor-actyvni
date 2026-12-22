@@ -1,4 +1,9 @@
-// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g9 ═══
+// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g10 ═══
+// g10 (v178) — «ПУБЛІКУЮ САМ»: повідомлення й правки в групі (лише гілки
+//      анонсів і календаря, лише від організатора) йдуть у ppTgGroup
+//      (api/auto.js, a9): бот упізнає пересланий організатором готовий пост,
+//      позначає його опублікованим, а правки — передає Claude для навчання.
+//      Решта повідомлень у групі, як і раніше, без відповіді.
 // g9 (v176) — ПРАВКА ТЕКСТУ ПОСТА ПРЯМО В TELEGRAM (логіка — у api/auto.js, a7):
 //      • кнопка «✏️ Змінити текст» під копією поста (callback «ppe:…») —
 //        бот надсилає організаторові теперішній текст з відкритою відповіддю;
@@ -141,10 +146,10 @@
 
 import crypto from "crypto";
 import zlib from "zlib";
-import { autoAction, loadAuto, wlMe, wlJoin, wlLeave, wlGate, wlPromote, fbMe, fbSend, missingTable as autoMissing, ppTgButton, ppTgMessage } from "./auto.js";
+import { autoAction, loadAuto, wlMe, wlJoin, wlLeave, wlGate, wlPromote, fbMe, fbSend, missingTable as autoMissing, ppTgButton, ppTgMessage, ppTgGroup } from "./auto.js";
 
 export const config = { maxDuration: 30 };
-export const VERSION = "g9";
+export const VERSION = "g10";
 
 // g6: початок запису — понеділок о 18:00 «за два тижні» (берлінський час).
 // Те саме правило — openDayOf у push-cron.js і bookingOpenDay у App.jsx.
@@ -683,6 +688,12 @@ export async function onUpdate(E, C, up) {
     try { return await ppTgButton(E, { bot: C.bot, group: C.group }, up.callback_query); } catch { return null; }
   }
   if (up && up.callback_query) return onButton(E, C, up.callback_query);
+  // g10: повідомлення й правки в групі — можливо, це пост організатора («Публікую сам»).
+  const gm = up && (up.message || up.edited_message);
+  if (gm && gm.chat && (gm.chat.type === "supergroup" || gm.chat.type === "group")) {
+    try { await ppTgGroup(E, { bot: C.bot, group: C.group }, gm, Boolean(up.edited_message)); } catch { /* не наша справа */ }
+    return null;
+  }
   // g9: організатор виправив уже надіслану відповідь — ще раз міняємо текст поста.
   if (up && up.edited_message) {
     const em = up.edited_message;
