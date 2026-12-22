@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v172 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v174 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v172";
+const APP_VERSION = "v174";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -4942,7 +4942,9 @@ function DriveArchive({ folderUrl, isAdmin, adminPin, openAlbum }) {
     if (!id) { setFolders([]); setLoose([]); return; }
     let dead = false;
     Promise.all([driveList(id, true), driveList(id, false)])
-      .then(([f, l]) => { if (!dead) { setFolders(f); setLoose(l); } })
+      // v172: службові теки (робоча тека Claude «Готові пости», назви з «_») —
+      // не альбоми: учасники не мають бачити чернеток постів.
+      .then(([f, l]) => { if (!dead) { setFolders((f || []).filter((x) => !isServiceFolder(x && x.name))); setLoose(l); } })
       .catch((e) => { if (!dead) { setFolders([]); setLoose([]); setErr(String(e.message || e).slice(0, 160)); } });
     reloadMeta();
     return () => { dead = true; };
@@ -6290,6 +6292,7 @@ const drivePreview = (id) => `https://drive.google.com/file/d/${id}/preview`;
 // Потрібне, щоб грати відео власним програвачем, а не в рамці Диска.
 const driveMedia = (id) => `${DRIVE_FILES}/${id}?alt=media&key=${GDRIVE_KEY}`;
 
+const isServiceFolder = (name) => { const n = String(name || "").trim(); return n.startsWith("_") || n.toLowerCase() === "готові пости"; };
 async function driveList(folderId, onlyFolders) {
   if (!folderId) return [];
   const kind = onlyFolders
@@ -9134,8 +9137,8 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
               </AutoRow>
 
               {sec("Учасники")}
-              <AutoRow k="remind" icon={<BellRing size={16} />} title="«Ще можна записатися» в пн тижня поїздки" on={cfg.remindOn} busy={busy === "remindOn"} onChange={(v) => toggle("remindOn", v)}
-                hint="О 18:00 у понеділок того тижня, на який припадає поїздка: дата, назва й скільки лишилось місць — лише тим, хто ще не записаний. «Залишилось всього 5 місць… Поспішіть!» теж іде лише їм.">
+              <AutoRow k="remind" icon={<BellRing size={16} />} title="«Ще можна записатися» в суботу першого тижня запису" on={cfg.remindOn} busy={busy === "remindOn"} onChange={(v) => toggle("remindOn", v)}
+                hint="О 18:00 у суботу першого тижня запису (через 5 днів після відкриття): дата, назва й скільки залишилося місць — лише тим, хто ще не записаний. «Залишилось всього 5 місць… Поспішіть!» теж іде лише їм.">
                 {msg.remindOn && autoNote(msg.remindOn.ok, msg.remindOn.text, "remindOn")}
               </AutoRow>
               <AutoRow k="min" icon={<Users size={16} />} title="Мало учасників — сповіщення вам" on={cfg.minOn} busy={busy === "minOn"} onChange={(v) => toggle("minOn", v)}
