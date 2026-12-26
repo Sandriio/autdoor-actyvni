@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v181 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v182 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v181";
+const APP_VERSION = "v182";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -71,6 +71,9 @@ const TC_CSS = `
 .tc-card { animation: tcCardIn .42s cubic-bezier(.2,.8,.2,1) backwards; }
 .tc-press { transition: transform .15s ease; -webkit-tap-highlight-color: transparent; }
 .tc-press:active { transform: scale(.975); }
+/* v182: рядок розділів над сторінкою поїздки гортається пальцем, без смуги прокрутки. */
+.tc-anchor-row { scrollbar-width: none; -ms-overflow-style: none; }
+.tc-anchor-row::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .tc-page-in, .tc-home-in, .tc-tab-in, .tc-reveal, .tc-overlay, .tc-sheet, .tc-card { animation: none !important; }
   .tc-press, .tc-press:active { transition: none !important; transform: none !important; }
@@ -1202,6 +1205,20 @@ const T = {
   secCafes: { uk: "Де поїсти та випити", en: "Where to eat & drink", de: "Essen & Trinken", ru: "Где поесть и выпить" },
   secPacking: { uk: "Що взяти з собою", en: "What to bring", de: "Was mitnehmen", ru: "Что взять с собой" },
   secContact: { uk: "Питання? Звʼяжіться зі мною", en: "Questions? Contact me", de: "Fragen? Schreiben Sie mir", ru: "Вопросы? Свяжитесь со мной" },
+  // v182: смужка розділів над сторінкою поїздки (TripAnchors) — короткі назви.
+  anchorNav: { uk: "Розділи поїздки", en: "Trip sections", de: "Abschnitte des Ausflugs", ru: "Разделы поездки" },
+  anchorProgress: { uk: "Скільки сторінки прогорнуто", en: "How far you have scrolled", de: "Wie weit gescrollt", ru: "Сколько страницы прокручено" },
+  anchorAbout: { uk: "Про місце", en: "About", de: "Über den Ort", ru: "О месте" },
+  anchorBooking: { uk: "Запис", en: "Sign up", de: "Anmeldung", ru: "Запись" },
+  anchorDifficulty: { uk: "Складність", en: "Difficulty", de: "Schwierigkeit", ru: "Сложность" },
+  anchorWeather: { uk: "Погода", en: "Weather", de: "Wetter", ru: "Погода" },
+  anchorTravel: { uk: "Дорога", en: "Getting there", de: "Anreise", ru: "Дорога" },
+  anchorMeeting: { uk: "Точка збору", en: "Meeting point", de: "Treffpunkt", ru: "Точка сбора" },
+  anchorRoute: { uk: "Маршрут", en: "Route", de: "Route", ru: "Маршрут" },
+  anchorCafes: { uk: "Де поїсти", en: "Food", de: "Essen", ru: "Где поесть" },
+  anchorPacking: { uk: "Що взяти", en: "What to bring", de: "Mitnehmen", ru: "Что взять" },
+  anchorContact: { uk: "Контакти", en: "Contact", de: "Kontakt", ru: "Контакты" },
+  anchorManage: { uk: "Керування", en: "Manage", de: "Verwalten", ru: "Управление" },
   // stats
   statDistance: { uk: "Дистанція", en: "Distance", de: "Distanz", ru: "Дистанция" },
   statAscent: { uk: "Підйом", en: "Ascent", de: "Anstieg", ru: "Подъём" },
@@ -5977,11 +5994,14 @@ function TgAccessPanel({ pin }) {
 // названо — Андрій не хоче «закривати теку», лише не пускати неучасників).
 // Фото й відео учасники й далі бачать
 // у застосунку (кожен файл — «переглядач за посиланням»), а теки на Диску
-// відкриває лише власник. Саму роботу робить міст (Apps Script b9) кроками
+// відкриває лише власник. Саму роботу робить міст (Apps Script b9; з v182 — b10, що
+// вміє відрізати й доступ, успадкований від теки вище) кроками
 // до ~20 с; панель кличе наступний крок сама.
 const DRIVE_CLOSE_ASK = "Обмежити доступ до фото — лише для учасників групи?\n\n• Учасники, як і зараз, бачать і зберігають усі фото й відео в застосунку.\n• Неучасники й ті, хто вийшов із групи, теку не відкриють — навіть за збереженим посиланням.\n• Нічого не видаляється й не переноситься. На самому Google Диску теку відкриваєте лише ви (власник).\n• Старі посилання на теку чи альбоми (скажімо, у давніх постах) перестануть відкриватися для всіх — ці фото є в застосунку. Окреме фото відкривається за власним посиланням, лише для перегляду.\n\nЦе триває кілька хвилин — не закривайте застосунок. Якщо перерветься, натисніть «Продовжити»: почне з того самого місця.";
 const DRIVE_OPEN_ASK = "Знову відкрити теку всім, хто має посилання, — і неучасникам групи теж?\n\nЛише для перегляду: змінювати й прибирати файли за посиланням ніхто не зможе. Учасники однаково дивляться фото в застосунку — це запасний вихід, якщо щось піде не так.";
 const DRIVE_ROLE = { owner: "власник", writer: "редактор", commenter: "коментатор", reader: "читач" };
+// Номер версії моста: "b10" → 10 (не знаємо — 0).
+const bridgeNum = (v) => { const m = /^b(\d+)$/.exec(String(v || "")); return m ? Number(m[1]) : 0; };
 function DriveAccessPanel({ pin }) {
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState(null);
@@ -6044,8 +6064,8 @@ function DriveAccessPanel({ pin }) {
   const runLine = (x) => {
     if (!x) return "";
     if (x.phase === "pub") return `Крок 1 з 3 — відкриваю кожне фото й відео для перегляду за власним посиланням${x.n ? `: тека ${Math.min(x.i + 1, x.n)} з ${x.n}` : ""}, файлів ${x.made || 0}`;
-    if (x.phase === "close") return "Крок 2 з 3 — прибираю доступ за посиланням з теки архіву й тек усередині";
-    if (x.phase === "verify") return `Крок 3 з 3 — перевіряю${x.n ? `: тека ${Math.min(x.i + 1, x.n)} з ${x.n}` : ""}${x.fixed ? `, відкрито ще ${x.fixed}` : ""}`;
+    if (x.phase === "close") return `Крок 2 з 3 — прибираю доступ за посиланням з теки архіву й тек усередині${x.tries ? " · чекаю, поки Google застосує зміни" : ""}`;
+    if (x.phase === "verify") return `Крок 3 з 3 — перевіряю${x.n ? `: тека ${Math.min(x.i + 1, x.n)} з ${x.n}` : ""}${x.fixed ? `, відкрито ще ${x.fixed}` : ""}${x.pend ? ` · Google ще застосовує зміни до ${x.pend} файлів — чекаю` : ""}`;
     return "Готово";
   };
   const row = (k, v) => <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 14, padding: "4px 0", borderBottom: `1px solid ${C.line}` }}><span style={{ color: C.muted }}>{k}</span><b style={{ color: C.ink, textAlign: "right" }}>{v}</b></div>;
@@ -6071,7 +6091,7 @@ function DriveAccessPanel({ pin }) {
         <div className="tc-reveal" style={{ background: C.card, borderRadius: 14, padding: "12px 14px", marginTop: 8 }}>
           {busy && !info && <p style={{ margin: 0, fontSize: 14, color: C.muted }}>Перевіряю теку…</p>}
           {info && info.oldServer && box("bad", "На сервері ще старий api/tg.js — завантаж файли v181 у папку api.", "old-server")}
-          {info && info.code === "bridge-old" && box("warn", "Міст до Диска ще старий (b8). Онови скрипт моста до b9 (файл tropa-drive-bridge-b9.txt з архіву v181). Доти галерея працює як раніше, а тека лишається відкритою всім, хто має посилання.", "bridge-old")}
+          {info && info.code === "bridge-old" && box("warn", "Міст до Диска ще старий (b8). Онови скрипт моста до b10 (файл tropa-drive-bridge-b10.txt). Доти галерея працює як раніше, а тека лишається відкритою всім, хто має посилання.", "bridge-old")}
           {info && info.code === "nobridge" && box("bad", "Міст до Диска не налаштовано: у Vercel немає DRIVE_BRIDGE_URL і DRIVE_BRIDGE_SECRET.", "nobridge")}
           {info && info.error && !info.code && box("bad", `Не вдалося: ${info.error}`, "error")}
           {info && info.code && info.code !== "bridge-old" && info.code !== "nobridge" && box("bad", `Не вдалося: ${info.error || info.code}`, "error")}
@@ -6080,13 +6100,16 @@ function DriveAccessPanel({ pin }) {
               {link === "writer" && box("bad", "Тека відкрита всім, хто має посилання, — і неучасникам групи, і навіть для редагування: такі люди можуть додавати, перейменовувати й прибирати файли в архіві.", "state-open")}
               {link !== "" && link !== "writer" && box("warn", "Тека відкрита для перегляду всім, хто має посилання на неї чи на альбом, — і неучасникам групи теж.", "state-open")}
               {closed && box("ok", "Лише для учасників: фото й відео бачать у застосунку тільки учасники групи. Неучасники теку не відкриють, а на самому Диску її відкриваєте лише ви.", "state-closed")}
+              {closed && info.up && box("warn", `Тека «${info.up.name}», у якій лежить архів, і далі відкрита за посиланням${info.up.linkRole === "writer" ? " — навіть для редагування" : ""}. Архів від неї доступу більше не отримує, але решту її вмісту бачить кожен, хто має посилання.`, "up-open")}
               {row("Міст працює від імені", info.account || "—")}
               {Array.isArray(info.users) && info.users.length > 0 && row("Особистий доступ", info.users.map((u) => `${u.email || "?"} (${DRIVE_ROLE[u.role] || u.role})`).join(", "))}
+              {info.up && row("Тека вище", `«${info.up.name}» — відкрита за посиланням (${DRIVE_ROLE[info.up.linkRole] || info.up.linkRole})`)}
               {info.scan && row("Тек в архіві", info.scan.folders)}
               {info.scan && row("Фото й відео", info.scan.files)}
               {info.scan && closed && row("Видно в застосунку", `${info.scan.publicFiles} з ${info.scan.files}`)}
               {info.scan && closed && info.scan.linkFolders > 0 && row("Тек, ще відкритих за посиланням", info.scan.linkFolders)}
               {!info.canClose && !closed && box("bad", `Міст працює від імені ${info.account || "невідомого акаунта"}, а в цього акаунта немає особистого доступу до теки. Обмежити доступ не можна: міст сам утратив би архів. Додайте цей акаунт редактором теки (Диск → тека → Поділитися) і натисніть «Оновити».`, "no-access")}
+              {!closed && bridgeNum(info.version) > 0 && bridgeNum(info.version) < 10 && box("warn", `Міст ще ${info.version}: він не вміє прибрати доступ, який тека архіву отримує від теки вище, тож крок 2 зупиняється. Оновіть міст до b10 (файл tropa-drive-bridge-b10.txt), а тоді натисніть «Продовжити».`, "bridge-b9")}
               {started && !busy && box("warn", `Обмеження доступу почато, але не завершено — ${runLine(st).toLowerCase()}. Натисніть «Продовжити».`, "started")}
               {busy && run && (
                 <p data-drive="run" style={{ display: "flex", alignItems: "flex-start", gap: 8, margin: "10px 0 0", fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5 }}>
@@ -7237,7 +7260,7 @@ function BookingSection({ trip, taken, onBooked, isAdmin }) {
       )}
 
       {guests && guests.length > 0 && !soon && (
-        <div data-sec="guests" style={{ marginTop: 16, paddingTop: 14, borderTop: `1px dashed ${C.greenLine}`, scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
+        <div data-sec="guests" style={{ marginTop: 16, paddingTop: 14, borderTop: `1px dashed ${C.greenLine}`, scrollMarginTop: "calc(12px + env(safe-area-inset-top) + var(--tc-anchors-h, 0px))" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 9 }}>
             <Users size={15} style={{ color: C.green }} />
             <span style={{ fontSize: 14.5, fontWeight: 800, color: C.ink }}>
@@ -9638,7 +9661,7 @@ function FeedbackCard({ trip }) {
   };
   const done = state.feedback && !edit;
   return (
-    <div data-sec="feedback" style={{ background: done ? C.greenSoft : C.yellowSoft, border: `1.5px solid ${done ? C.greenLine : C.yellow}`, borderRadius: 20, padding: "16px", marginBottom: 14, scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
+    <div data-sec="feedback" style={{ background: done ? C.greenSoft : C.yellowSoft, border: `1.5px solid ${done ? C.greenLine : C.yellow}`, borderRadius: 20, padding: "16px", marginBottom: 14, scrollMarginTop: "calc(12px + env(safe-area-inset-top) + var(--tc-anchors-h, 0px))" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
         <MessageSquareHeart size={22} style={{ color: done ? C.greenDark : C.rasp, flexShrink: 0 }} />
         <h3 style={{ margin: 0, fontFamily: FONT_ACCENT, fontSize: 18.5, fontWeight: 800, color: C.ink }}>{done ? t("fbThanks") : t("fbTitle")}</h3>
@@ -9685,7 +9708,7 @@ function FeedbackCard({ trip }) {
 // сповіщення; scrollMarginTop лишає місце під годинник і виріз айфона.
 function TripSection({ icon, title, children, accent = C.green, note, sec }) {
   return (
-    <div data-sec={sec} style={{ background: C.card, borderRadius: 20, padding: "18px 16px", marginBottom: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
+    <div data-sec={sec} style={{ background: C.card, borderRadius: 20, padding: "18px 16px", marginBottom: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top) + var(--tc-anchors-h, 0px))" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: note ? 12 : 16 }}>
         <div style={{ width: 40, height: 40, borderRadius: 13, background: accent + "1f", color: accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{icon}</div>
         <h3 data-sec-title="1" style={{ margin: 0, minWidth: 0, fontFamily: FONT_ACCENT, fontSize: 18.5, fontWeight: 800, lineHeight: 1.25, letterSpacing: -0.2, color: C.ink }}>{title}</h3>
@@ -9693,6 +9716,168 @@ function TripSection({ icon, title, children, accent = C.green, note, sec }) {
       {note && <Note style={{ marginBottom: 16 }}>{note}</Note>}
       {children}
     </div>
+  );
+}
+
+// ── Прогрес прокрутки з якорями (v182) ───────────────────────────────
+// Андрій (26.12): «додай в описі поїздки індикатор прогресу скролу з
+// якорями». Щойно шапка поїздки ховається вгорі, зверху виїжджає смужка:
+//  • рядок розділів — торкнись, і сторінка доїде до розділу; той, що зараз
+//    на екрані, підсвічено жовтим, і рядок сам підсуває його в поле зору;
+//  • під ним лінія прогресу — скільки сторінки вже прочитано — з
+//    крапками-якорями там, де починається кожен розділ: лінія доходить до
+//    якоря саме тоді, коли його розділ стає поточним.
+// Смужка малюється в <body> (createPortal), щоб її не зачепив жоден
+// transform сторінки. Свою висоту вона пише в CSS-змінну --tc-anchors-h:
+// розділи відступають на неї при переході (scroll-margin-top), тож назва
+// розділу не ховається під смужкою — і після переходу зі сповіщення теж.
+const ANCHOR_META = {
+  about: { Icon: Info, tkey: "anchorAbout" },
+  booking: { Icon: ClipboardCheck, tkey: "anchorBooking" },
+  difficulty: { Icon: Signal, tkey: "anchorDifficulty" },
+  weather: { Icon: Sun, tkey: "anchorWeather" },
+  travel: { Icon: Train, tkey: "anchorTravel" },
+  meeting: { Icon: MapPin, tkey: "anchorMeeting" },
+  route: { Icon: Mountain, tkey: "anchorRoute" },
+  cafes: { Icon: Coffee, tkey: "anchorCafes" },
+  packing: { Icon: ClipboardCheck, tkey: "anchorPacking" },
+  contact: { Icon: MessageCircle, tkey: "anchorContact" },
+  manage: { Icon: Settings, tkey: "anchorManage" },
+};
+const anchorItemsOf = (types) => types.filter((id) => ANCHOR_META[id]).map((id) => ({ id, label: t(ANCHOR_META[id].tkey), Icon: ANCHOR_META[id].Icon }));
+const sameTicks = (a, b) => a.length === b.length && a.every((x, i) => x.id === b[i].id && Math.abs(x.at - b[i].at) < 0.004);
+
+function TripAnchors({ items, heroRef }) {
+  const [shown, setShown] = useState(false);
+  const [active, setActive] = useState("");
+  const [ticks, setTicks] = useState([]);              // [{ id, at: 0…1 }] — де на лінії починається розділ
+  const barRef = useRef(null), innerRef = useRef(null), rowRef = useRef(null), fillRef = useRef(null), trackRef = useRef(null);
+  const lockRef = useRef("");                         // торкнулись розділу — підсвічуємо його, поки людина сама не гортає
+  const frame = useRef(0);
+  const reduce = typeof window !== "undefined" && Boolean(window.matchMedia) && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const key = items.map((x) => x.id).join("|");
+  const sizes = () => {
+    const bar = barRef.current, inner = innerRef.current;
+    const inset = bar ? parseFloat(window.getComputedStyle(bar).paddingTop) || 0 : 0;
+    return { inset, h: inner ? inner.offsetHeight : 0 };
+  };
+  const measure = () => {
+    frame.current = 0;
+    const { inset, h } = sizes();
+    if (h) document.documentElement.style.setProperty("--tc-anchors-h", `${h}px`);
+    const line = inset + h + 16;                       // одразу під смужкою
+    const y = window.scrollY || window.pageYOffset || 0;
+    const H = Math.max(1, document.documentElement.scrollHeight), vh = window.innerHeight;
+    const f = Math.min(1, Math.max(0, y / Math.max(1, H - vh)));
+    // Лінія читання: на початку — одразу під смужкою, а на останньому екрані
+    // з'їжджає до низу сторінки. Тож і короткі розділи в кінці по черзі
+    // стають «поточними», і їхні якорі не злипаються на кінці лінії.
+    const readY = y + line + f * Math.max(0, vh - line);
+    const hero = heroRef && heroRef.current;
+    setShown(hero ? hero.getBoundingClientRect().bottom < inset + 8 : y > 240);
+    const tops = [];
+    items.forEach((x) => {
+      const el = document.querySelector(`[data-sec="${x.id}"]`);
+      if (el) tops.push({ id: x.id, top: el.getBoundingClientRect().top + y });
+    });
+    let cur = "";
+    tops.forEach((s) => { if (s.top <= readY + 1) cur = s.id; });
+    if (lockRef.current && tops.some((s) => s.id === lockRef.current)) cur = lockRef.current;
+    setActive(cur);
+    // Якір стоїть там, де лінія прогресу дійде, коли розділ стане поточним.
+    const next = tops.map((s) => ({ id: s.id, at: Math.min(1, Math.max(0, s.top / H)) }));
+    setTicks((old) => (sameTicks(old, next) ? old : next));
+    const p = Math.min(1, Math.max(0, readY / H));
+    if (fillRef.current) fillRef.current.style.transform = `scaleX(${p})`;
+    if (trackRef.current) trackRef.current.setAttribute("aria-valuenow", String(Math.round(p * 100)));
+  };
+  const schedule = () => { if (!frame.current) frame.current = window.requestAnimationFrame(measure); };
+  useEffect(() => {
+    // Людина сама взялась гортати — підсвітка знову йде за прокруткою.
+    const free = () => { lockRef.current = ""; };
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    ["touchstart", "wheel", "keydown"].forEach((ev) => window.addEventListener(ev, free, { passive: true }));
+    // Фото, карта й погода довантажуються й розсувають сторінку — міряємо знову.
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined") { ro = new ResizeObserver(schedule); ro.observe(document.body); }
+    const timers = [0, 400, 1200, 2600].map((ms) => setTimeout(schedule, ms));
+    return () => {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      ["touchstart", "wheel", "keydown"].forEach((ev) => window.removeEventListener(ev, free));
+      if (ro) ro.disconnect();
+      timers.forEach(clearTimeout);
+      if (frame.current) window.cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      document.documentElement.style.removeProperty("--tc-anchors-h");
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Підсвічений розділ — у поле зору рядка.
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || !active) return;
+    const chip = row.querySelector(`[data-anchor="${active}"]`);
+    if (!chip) return;
+    const left = chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2;
+    try { row.scrollTo({ left: Math.max(0, left), behavior: reduce ? "auto" : "smooth" }); } catch { row.scrollLeft = Math.max(0, left); }
+  }, [active, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (id) => {
+    const el = document.querySelector(`[data-sec="${id}"]`);
+    if (!el) return;
+    const { inset, h } = sizes();
+    const top = (window.scrollY || 0) + el.getBoundingClientRect().top - (inset + h + 12);
+    lockRef.current = id;
+    setActive(id);
+    window.scrollTo({ top: Math.max(0, top), behavior: reduce ? "auto" : "smooth" });
+  };
+  const present = new Set(ticks.map((x) => x.id));
+  const chips = items.filter((x) => present.has(x.id));
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <nav data-anchors="bar" ref={barRef} aria-label={t("anchorNav")} aria-hidden={shown ? undefined : "true"}
+      style={{ position: "fixed", top: 0, left: 0, right: 0, maxWidth: 440, margin: "0 auto", zIndex: 20, boxSizing: "border-box",
+        paddingTop: "env(safe-area-inset-top)", background: "rgba(60,79,44,0.96)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+        boxShadow: shown ? "0 4px 16px rgba(0,0,0,0.22)" : "none", borderRadius: "0 0 16px 16px",
+        transform: shown ? "none" : "translateY(-105%)", pointerEvents: shown ? "auto" : "none",
+        transition: reduce ? "none" : "transform .26s cubic-bezier(.2,.8,.2,1), box-shadow .26s" }}>
+      <div ref={innerRef}>
+        <div ref={rowRef} className="tc-anchor-row" data-anchors="row"
+          style={{ position: "relative", display: "flex", gap: 6, overflowX: "auto", padding: "8px 12px 7px", WebkitOverflowScrolling: "touch",
+            maskImage: "linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%)",
+            WebkitMaskImage: "linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%)" }}>
+          {chips.map(({ id, label, Icon }) => {
+            const on = id === active;
+            return (
+              <button key={id} type="button" data-anchor={id} aria-current={on ? "true" : undefined} tabIndex={shown ? 0 : -1} onClick={() => go(id)}
+                style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 5, height: 34, padding: "0 12px", borderRadius: 17, boxSizing: "border-box",
+                  border: `1.5px solid ${on ? C.yellow : "rgba(255,255,255,0.24)"}`, background: on ? C.yellow : "rgba(255,255,255,0.07)",
+                  color: on ? C.greenDark : "#fff", fontFamily: "inherit", fontSize: 13.5, fontWeight: on ? 800 : 700, whiteSpace: "nowrap", cursor: "pointer",
+                  WebkitTapHighlightColor: "transparent", transition: reduce ? "none" : "background .2s, color .2s, border-color .2s" }}>
+                <Icon size={14} strokeWidth={2.4} /> {label}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ padding: "3px 14px 9px" }}>
+          <div ref={trackRef} data-anchors="track" role="progressbar" aria-label={t("anchorProgress")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}
+            style={{ position: "relative", height: 4, borderRadius: 2, background: "rgba(255,255,255,0.2)" }}>
+            <div ref={fillRef} data-anchors="fill"
+              style={{ position: "absolute", inset: 0, borderRadius: 2, background: C.yellow, transformOrigin: "0 50%", transform: "scaleX(0)" }} />
+            {ticks.map((k) => {
+              const on = k.id === active;
+              return (
+                <span key={k.id} data-anchor-tick={k.id} aria-hidden="true"
+                  style={{ position: "absolute", top: "50%", left: `${(k.at * 100).toFixed(2)}%`, width: on ? 9 : 6, height: on ? 9 : 6, borderRadius: "50%",
+                    transform: "translate(-50%, -50%)", background: on ? C.yellow : "#fff", boxShadow: "0 0 0 2px #3c4f2c", pointerEvents: "none",
+                    transition: reduce ? "none" : "width .2s, height .2s, background .2s" }} />
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </nav>,
+    document.body
   );
 }
 
@@ -9769,6 +9954,8 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
   const [jpReorder, setJpReorder] = useState(false);
   const orderTimer = useRef(null);
   useEffect(() => () => clearTimeout(orderTimer.current), []);
+  // v182: шапка поїздки — коли вона сховалась угорі, виїжджає смужка розділів.
+  const heroRef = useRef(null);
   const reorderJourneys = onReorderJourneys ? (js) => {
     clearTimeout(orderTimer.current);
     setOrderNote("Зберігаю…");
@@ -9785,6 +9972,28 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
   // над розділом місце під годинник і виріз айфона.
   // v166: розділ — окремий компонент TripSection (оголошений перед TripDetail).
   const Section = TripSection;
+  // v182: порядок розділів рахуємо до розмітки — він потрібен і смужці розділів.
+  const secList = (() => {
+    // Учасникові запис стоїть одразу над контактами: спершу читаєш
+    // про місце й дорогу, потім вирішуєш їхати, а якщо є питання —
+    // контакти поруч. Раніше форма запису стояла на початку й
+    // відсувала опис, задля якого сторінку й відкривають.
+    // Організаторові розділу запису немає зовсім: місця, дедлайн і
+    // повний список (разом із прихованими іменами й контактами) — у
+    // «Керування поїздкою» нижче. Розділ лише дублював його, а заявка,
+    // зроблена з цього ж телефона для перевірки, ще й висіла в ньому
+    // рожевою плашкою.
+    const list = resolveSections(trip).filter((s) => s.visible !== false);
+    const rest = list.filter((s) => s.type !== "booking");
+    const book = list.filter((s) => s.type === "booking");
+    if (isAdmin) return rest;
+    if (book.length === 0) return list;
+    const ci = rest.findIndex((s) => s.type === "contact");
+    return ci < 0
+      ? [...rest, ...book]
+      : [...rest.slice(0, ci), ...book, ...rest.slice(ci)];
+  })();
+  const anchorItems = anchorItemsOf([...secList.map((x) => x.type), ...(isAdmin ? ["manage"] : [])]);
 
   return (
     <div className="tc-page-in" style={{ paddingBottom: 30 }}>
@@ -9792,7 +10001,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
           відступу env(safe-area-inset-top) кнопка «Усі поїздки» лізла
           під годинник — саме це видно на скріншоті. На Android відступ
           дорівнює нулю, тож нічого не змінюється. */}
-      <div style={{ background: trip.heroGradient, padding: "calc(16px + env(safe-area-inset-top)) 18px 26px", color: "#fff", position: "relative" }}>
+      <div ref={heroRef} style={{ background: trip.heroGradient, padding: "calc(16px + env(safe-area-inset-top)) 18px 26px", color: "#fff", position: "relative" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <button onClick={onBack} style={{ background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 12, padding: "8px 12px", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 15, fontWeight: 600 }}>
             <ArrowLeft size={16} /> {t("allTrips")}
@@ -9860,26 +10069,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
         {/* v168: «Як вам поїздка?» — учасникові після поїздки. */}
         {!isAdmin && <FeedbackCard trip={trip} />}
 
-        {(() => {
-          // Учасникові запис стоїть одразу над контактами: спершу читаєш
-          // про місце й дорогу, потім вирішуєш їхати, а якщо є питання —
-          // контакти поруч. Раніше форма запису стояла на початку й
-          // відсувала опис, задля якого сторінку й відкривають.
-          // Організаторові розділу запису немає зовсім: місця, дедлайн і
-          // повний список (разом із прихованими іменами й контактами) — у
-          // «Керування поїздкою» нижче. Розділ лише дублював його, а заявка,
-          // зроблена з цього ж телефона для перевірки, ще й висіла в ньому
-          // рожевою плашкою.
-          const list = resolveSections(trip).filter((s) => s.visible !== false);
-          const rest = list.filter((s) => s.type !== "booking");
-          const book = list.filter((s) => s.type === "booking");
-          if (isAdmin) return rest;
-          if (book.length === 0) return list;
-          const ci = rest.findIndex((s) => s.type === "contact");
-          return ci < 0
-            ? [...rest, ...book]
-            : [...rest.slice(0, ci), ...book, ...rest.slice(ci)];
-        })().map((sec) => {
+        {secList.map((sec) => {
           const renderers = {
             booking: {
               icon: <ClipboardCheck size={20} />, accent: C.green,
@@ -10234,7 +10424,7 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
             «Питання? Звʼяжіться зі мною» нижче. */}
 
         {isAdmin && (
-          <div data-sec="manage" style={{ background: C.card, borderRadius: 18, padding: 16, marginTop: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top))" }}>
+          <div data-sec="manage" style={{ background: C.card, borderRadius: 18, padding: 16, marginTop: 14, boxShadow: "0 2px 12px rgba(60,79,44,0.06)", scrollMarginTop: "calc(12px + env(safe-area-inset-top) + var(--tc-anchors-h, 0px))" }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 14.5, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: 0.6 }}>{t("manageTrip")}</h3>
             {/* v168: мало учасників за 2 дні до поїздки — скасувати чи залишити. */}
             <MinCheckCard trip={trip} taken={takenOf(trip, counts)} auto={auto}
@@ -10329,6 +10519,8 @@ function TripDetail({ trip, onBack, isAdmin, onEdit, onCopy, onDelete, onArchive
           </button>
         </div>
       </div>
+      {/* v182: смужка розділів із прогресом прокрутки (малюється в <body>). */}
+      {anchorItems.length >= 2 && <TripAnchors items={anchorItems} heroRef={heroRef} />}
       {/* v156: вікно з картою додаткових місць. */}
       {bonusSheetIdx >= 0 && (
         <BonusMapSheet items={bonusGeo} sel={bonusSheetIdx}
