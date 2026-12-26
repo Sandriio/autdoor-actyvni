@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v178 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v181 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v178";
+const APP_VERSION = "v181";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -4619,6 +4619,9 @@ function DriveGallery({ folderUrl, limit, albumId, isAdmin, adminPin }) {
   // Номер оновлення переліку Диска: після завантаження просимо його ще раз
   // (v145 — фото тепер теж лягають просто на Диск).
   const [rev, setRev] = useState(0);
+  // v179: міст ще відкриває для перегляду нові файли (скажімо, сотня фото,
+  // доданих у Диск з телефона) — питаємо перелік ще раз за кілька секунд.
+  const [pendTry, setPendTry] = useState(0);
   const [myHash, setMyHash] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [delNote, setDelNote] = useState("");
@@ -4626,12 +4629,17 @@ function DriveGallery({ folderUrl, limit, albumId, isAdmin, adminPin }) {
 
   useEffect(() => {
     if (!id) { setFiles([]); return; }
-    let dead = false;
-    driveList(id, false)
-      .then((f) => { if (!dead) setFiles(f); })
-      .catch((e) => { if (!dead) { if (rev === 0) setFiles([]); if (rev === 0) setErr(String(e.message || e).slice(0, 140)); } });
-    return () => { dead = true; };
-  }, [id, rev]);
+    let dead = false, timer = null;
+    const again = rev > 0 || pendTry > 0;
+    mediaList(id, "media", again)
+      .then((v) => {
+        if (dead) return;
+        setFiles(v.files.filter((f) => !f.pending));
+        if (v.pending > 0 && pendTry < 12) timer = setTimeout(() => { if (!dead) setPendTry((n) => n + 1); }, 5000);
+      })
+      .catch((e) => { if (!dead) { if (!again) setFiles([]); if (!again) setErr(String(e.message || e).slice(0, 140)); } });
+    return () => { dead = true; if (timer) clearTimeout(timer); };
+  }, [id, rev, pendTry]);
 
   // Файли, додані просто в застосунку. Лежать у Supabase, а не на Диску,
   // і показуються в тій самій сітці — для людини різниці бути не повинно.
@@ -4941,10 +4949,11 @@ function DriveArchive({ folderUrl, isAdmin, adminPin, openAlbum }) {
   useEffect(() => {
     if (!id) { setFolders([]); setLoose([]); return; }
     let dead = false;
-    Promise.all([driveList(id, true), driveList(id, false)])
+    mediaList(id, "both")
       // v172: службові теки (робоча тека Claude «Готові пости», назви з «_») —
-      // не альбоми: учасники не мають бачити чернеток постів.
-      .then(([f, l]) => { if (!dead) { setFolders((f || []).filter((x) => !isServiceFolder(x && x.name))); setLoose(l); } })
+      // не альбоми: учасники не мають бачити чернеток постів. З v179 їх
+      // прибирає вже сервер; тут — про всяк випадок (запасний шлях).
+      .then((v) => { if (!dead) { setFolders((v.folders || []).filter((x) => !isServiceFolder(x && x.name))); setLoose((v.files || []).filter((x) => !x.pending)); } })
       .catch((e) => { if (!dead) { setFolders([]); setLoose([]); setErr(String(e.message || e).slice(0, 160)); } });
     reloadMeta();
     return () => { dead = true; };
@@ -5960,6 +5969,157 @@ function TgAccessPanel({ pin }) {
   );
 }
 
+// ── Фото на Google Диску — панель організатора (v179) ─────────────────
+// Тека архіву «Контент Tropa Club» досі була відкрита за посиланням — і для
+// редагування: хто мав посилання (а кнопка «Відкрити Google Диск» давала
+// його кожному учаснику), міг додавати, перейменовувати й прибирати файли.
+// Тут видно стан і можна обмежити доступ для неучасників (v181: так це й
+// названо — Андрій не хоче «закривати теку», лише не пускати неучасників).
+// Фото й відео учасники й далі бачать
+// у застосунку (кожен файл — «переглядач за посиланням»), а теки на Диску
+// відкриває лише власник. Саму роботу робить міст (Apps Script b9) кроками
+// до ~20 с; панель кличе наступний крок сама.
+const DRIVE_CLOSE_ASK = "Обмежити доступ до фото — лише для учасників групи?\n\n• Учасники, як і зараз, бачать і зберігають усі фото й відео в застосунку.\n• Неучасники й ті, хто вийшов із групи, теку не відкриють — навіть за збереженим посиланням.\n• Нічого не видаляється й не переноситься. На самому Google Диску теку відкриваєте лише ви (власник).\n• Старі посилання на теку чи альбоми (скажімо, у давніх постах) перестануть відкриватися для всіх — ці фото є в застосунку. Окреме фото відкривається за власним посиланням, лише для перегляду.\n\nЦе триває кілька хвилин — не закривайте застосунок. Якщо перерветься, натисніть «Продовжити»: почне з того самого місця.";
+const DRIVE_OPEN_ASK = "Знову відкрити теку всім, хто має посилання, — і неучасникам групи теж?\n\nЛише для перегляду: змінювати й прибирати файли за посиланням ніхто не зможе. Учасники однаково дивляться фото в застосунку — це запасний вихід, якщо щось піде не так.";
+const DRIVE_ROLE = { owner: "власник", writer: "редактор", commenter: "коментатор", reader: "читач" };
+function DriveAccessPanel({ pin }) {
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [run, setRun] = useState(null);
+  const [msg, setMsg] = useState("");
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const load = async (scan) => {
+    setBusy(true);
+    const r = await tgApi({ action: "media_admin", pin, op: "info", scan: Boolean(scan) }, 30000);
+    if (!alive.current) return;
+    setBusy(false);
+    if (r.status === 404 || (r.status === 400 && r.j.code === "action")) { setInfo({ oldServer: true }); return; }
+    if (r.status !== 200) { setInfo({ error: r.j.error || `сервер відповів ${r.status || "— немає зв'язку"}` }); return; }
+    setInfo(r.j);
+  };
+  useEffect(() => { if (open && !info && !busy) load(true); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const st = info && info.state;
+  const started = Boolean(st && st.phase && st.phase !== "done");
+  const closeNow = async () => {
+    if (!info || busy) return;
+    if (!started && !window.confirm(DRIVE_CLOSE_ASK)) return;
+    setBusy(true); setMsg(""); setRun(st && started ? st : { phase: "pub", i: 0, n: 0, made: 0, fixed: 0, failed: 0 });
+    let restart = !started, fails = 0, done = false;
+    for (let step = 0; step < 500 && alive.current; step++) {
+      const r = await tgApi({ action: "media_admin", pin, op: "close", restart }, 34000);
+      if (!alive.current) return;
+      if (r.status === 200 && r.j.ok) {
+        restart = false; fails = 0;
+        if (r.j.state) setRun(r.j.state);
+        if (r.j.state && r.j.state.phase === "done") { done = true; break; }
+        if (r.j.busy) await sleepMs(4000);
+        else if (r.j.wait) await sleepMs(Math.min(60, Number(r.j.wait) || 30) * 1000);
+        continue;
+      }
+      // Помилка моста (скажімо, немає доступу) — зупиняємось і кажемо чому.
+      if (r.status === 200 && r.j.code && r.j.code !== "bridge") { setMsg(`Зупинилось: ${r.j.error || r.j.code}`); break; }
+      // Мережа чи довгий крок — ще раз (крок на мосту міг і завершитись).
+      fails++;
+      if (fails >= 4) { setMsg(`Зупинилось: ${r.j.error || (r.status ? `сервер відповів ${r.status}` : "немає зв'язку")}. Натисніть «Продовжити» — почне з того самого місця.`); break; }
+      await sleepMs(5000);
+    }
+    if (!alive.current) return;
+    setBusy(false);
+    if (done) setMsg("Готово: фото — лише для учасників. У застосунку їх бачать учасники групи, а на самому Диску теку відкриваєте лише ви.");
+    await load(true);
+  };
+  const reopen = async () => {
+    if (busy || !window.confirm(DRIVE_OPEN_ASK)) return;
+    setBusy(true); setMsg(""); setRun(null);
+    const r = await tgApi({ action: "media_admin", pin, op: "open" }, 30000);
+    if (!alive.current) return;
+    setBusy(false);
+    setMsg(r.status === 200 && r.j.ok ? "Теку знову відкрито за посиланням — лише для перегляду." : `Не вийшло: ${r.j.error || r.status}`);
+    await load(true);
+  };
+  const link = info && !info.oldServer && !info.error && !info.code ? String(info.linkRole || "") : null;
+  const closed = link === "";
+  const runLine = (x) => {
+    if (!x) return "";
+    if (x.phase === "pub") return `Крок 1 з 3 — відкриваю кожне фото й відео для перегляду за власним посиланням${x.n ? `: тека ${Math.min(x.i + 1, x.n)} з ${x.n}` : ""}, файлів ${x.made || 0}`;
+    if (x.phase === "close") return "Крок 2 з 3 — прибираю доступ за посиланням з теки архіву й тек усередині";
+    if (x.phase === "verify") return `Крок 3 з 3 — перевіряю${x.n ? `: тека ${Math.min(x.i + 1, x.n)} з ${x.n}` : ""}${x.fixed ? `, відкрито ще ${x.fixed}` : ""}`;
+    return "Готово";
+  };
+  const row = (k, v) => <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 14, padding: "4px 0", borderBottom: `1px solid ${C.line}` }}><span style={{ color: C.muted }}>{k}</span><b style={{ color: C.ink, textAlign: "right" }}>{v}</b></div>;
+  const box = (tone, children, key) => (
+    <p data-drive={key} style={{ margin: "0 0 10px", fontSize: 13.5, lineHeight: 1.5, fontWeight: 600, borderRadius: 9, padding: "8px 10px",
+      color: tone === "bad" ? C.rasp : tone === "warn" ? C.yellowInk : C.greenDark,
+      background: tone === "bad" ? C.raspSoft : tone === "warn" ? C.yellowSoft : C.greenSoft,
+      border: `1px solid ${tone === "bad" ? C.rasp : tone === "warn" ? C.yellow : C.greenLine}` }}>{children}</p>
+  );
+  const badge = busy && run ? "обмежую…" : link === null ? "" : closed ? "лише учасники" : "відкрита всім";
+  return (
+    <div data-drive="panel" style={{ marginBottom: 14 }}>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.10)", border: "1.5px solid rgba(255,255,255,0.28)", borderRadius: 12, padding: "11px 13px", cursor: "pointer", fontFamily: "inherit", color: "#fff" }}>
+        <HardDrive size={15} />
+        <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 700 }}>Фото на Google Диску</span>
+        {badge && (
+          <span data-drive="badge" style={{ fontSize: 11.5, fontWeight: 800, padding: "3px 8px", borderRadius: 20, background: closed && !busy ? C.yellow : link && link !== "" && !busy ? C.rasp : "rgba(255,255,255,0.18)", color: closed && !busy ? C.greenDark : "#fff" }}>{badge}</span>
+        )}
+        <span style={{ display: "flex", transform: open ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
+      </button>
+      {open && (
+        <div className="tc-reveal" style={{ background: C.card, borderRadius: 14, padding: "12px 14px", marginTop: 8 }}>
+          {busy && !info && <p style={{ margin: 0, fontSize: 14, color: C.muted }}>Перевіряю теку…</p>}
+          {info && info.oldServer && box("bad", "На сервері ще старий api/tg.js — завантаж файли v181 у папку api.", "old-server")}
+          {info && info.code === "bridge-old" && box("warn", "Міст до Диска ще старий (b8). Онови скрипт моста до b9 (файл tropa-drive-bridge-b9.txt з архіву v181). Доти галерея працює як раніше, а тека лишається відкритою всім, хто має посилання.", "bridge-old")}
+          {info && info.code === "nobridge" && box("bad", "Міст до Диска не налаштовано: у Vercel немає DRIVE_BRIDGE_URL і DRIVE_BRIDGE_SECRET.", "nobridge")}
+          {info && info.error && !info.code && box("bad", `Не вдалося: ${info.error}`, "error")}
+          {info && info.code && info.code !== "bridge-old" && info.code !== "nobridge" && box("bad", `Не вдалося: ${info.error || info.code}`, "error")}
+          {link !== null && (
+            <>
+              {link === "writer" && box("bad", "Тека відкрита всім, хто має посилання, — і неучасникам групи, і навіть для редагування: такі люди можуть додавати, перейменовувати й прибирати файли в архіві.", "state-open")}
+              {link !== "" && link !== "writer" && box("warn", "Тека відкрита для перегляду всім, хто має посилання на неї чи на альбом, — і неучасникам групи теж.", "state-open")}
+              {closed && box("ok", "Лише для учасників: фото й відео бачать у застосунку тільки учасники групи. Неучасники теку не відкриють, а на самому Диску її відкриваєте лише ви.", "state-closed")}
+              {row("Міст працює від імені", info.account || "—")}
+              {Array.isArray(info.users) && info.users.length > 0 && row("Особистий доступ", info.users.map((u) => `${u.email || "?"} (${DRIVE_ROLE[u.role] || u.role})`).join(", "))}
+              {info.scan && row("Тек в архіві", info.scan.folders)}
+              {info.scan && row("Фото й відео", info.scan.files)}
+              {info.scan && closed && row("Видно в застосунку", `${info.scan.publicFiles} з ${info.scan.files}`)}
+              {info.scan && closed && info.scan.linkFolders > 0 && row("Тек, ще відкритих за посиланням", info.scan.linkFolders)}
+              {!info.canClose && !closed && box("bad", `Міст працює від імені ${info.account || "невідомого акаунта"}, а в цього акаунта немає особистого доступу до теки. Обмежити доступ не можна: міст сам утратив би архів. Додайте цей акаунт редактором теки (Диск → тека → Поділитися) і натисніть «Оновити».`, "no-access")}
+              {started && !busy && box("warn", `Обмеження доступу почато, але не завершено — ${runLine(st).toLowerCase()}. Натисніть «Продовжити».`, "started")}
+              {busy && run && (
+                <p data-drive="run" style={{ display: "flex", alignItems: "flex-start", gap: 8, margin: "10px 0 0", fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5 }}>
+                  <span style={{ width: 13, height: 13, marginTop: 3, borderRadius: "50%", border: `2px solid ${C.line}`, borderTopColor: C.green, animation: "dcSpin 0.8s linear infinite", flexShrink: 0, boxSizing: "border-box" }} />
+                  <span>{runLine(run)}. Не закривайте застосунок.</span>
+                  <style>{"@keyframes dcSpin { to { transform: rotate(360deg); } }"}</style>
+                </p>
+              )}
+              {st && st.failed > 0 && !busy && box("warn", `Не вдалося відкрити для перегляду файлів: ${st.failed}${st.errors && st.errors.length ? ` (${st.errors[st.errors.length - 1]})` : ""}. У застосунку їх не видно — спробуйте «Продовжити» пізніше.`, "failed")}
+              {(!closed || started) && info.canClose && (
+                <button data-drive="close" onClick={closeNow} disabled={busy}
+                  style={{ width: "100%", marginTop: 10, border: "none", background: busy ? C.line : C.rasp, color: "#fff", borderRadius: 10, padding: "11px", fontSize: 14.5, fontWeight: 800, cursor: busy ? "default" : "pointer", fontFamily: "inherit" }}>
+                  {busy && run ? "Обмежую доступ…" : started ? "Продовжити" : "Обмежити доступ для неучасників"}
+                </button>
+              )}
+              {closed && !started && (
+                <button data-drive="reopen" onClick={reopen} disabled={busy}
+                  style={{ width: "100%", marginTop: 10, border: `1px solid ${C.line}`, background: "#fff", color: C.muted, borderRadius: 10, padding: "9px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                  Повернути доступ за посиланням (лише перегляд)
+                </button>
+              )}
+            </>
+          )}
+          {msg && <p data-drive="msg" style={{ margin: "10px 0 0", fontSize: 14, color: /^(Зупинилось|Не вийшло)/.test(msg) ? C.rasp : C.greenDark, fontWeight: 700, lineHeight: 1.45 }}>{msg}</p>}
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <button data-drive="refresh" onClick={() => load(true)} disabled={busy} style={{ flex: 1, border: `1px solid ${C.line}`, background: "#fff", color: C.greenDark, borderRadius: 10, padding: "9px", fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{busy ? "…" : "Оновити"}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const ARCHIVE_ASK = "Прибрати поїздку в архів?\n\nВона зникне зі списків у всіх учасників і не розсилатиме сповіщень. Знайдеш її внизу головного екрана — «Архів поїздок». Звідти її можна повернути або опублікувати знову з новою датою.";
 
 // ── Архів поїздок (v146, лише організатор) ──────────────────────────
@@ -6317,6 +6477,40 @@ async function driveList(folderId, onlyFolders) {
     if (!token) break;
   }
   return out;
+}
+// v179: тека архіву на Диску закрита (лише власник відкриває її в Диску),
+// тож перелік тек і файлів застосунок бере з сервера (api/tg.js g11, дія
+// media) — і лише з чинним входом через Telegram. Самі фото й відео, як і
+// раніше, вантажаться з Диска: кожен файл відкритий для перегляду за
+// власним посиланням. Сервер старий чи міст ще b8 — читаємо Диск напряму,
+// як до v179 (працює, поки тека відкрита за посиланням).
+const MEDIA_MEM = new Map();
+const MEDIA_MEM_MS = 3 * 60000;
+async function mediaList(folderId, kind, fresh) {
+  const key = `${folderId}|${kind}`;
+  const hit = MEDIA_MEM.get(key);
+  if (!fresh && hit && Date.now() - hit.at < MEDIA_MEM_MS) return hit.v;
+  const c = tgLoad();
+  const r = await tgApi({ action: "media", token: c ? c.token : "", folder: folderId, kind, fresh: Boolean(fresh) }, 30000);
+  if (r.status === 200 && r.j.ok) {
+    const v = { folders: Array.isArray(r.j.folders) ? r.j.folders : [], files: Array.isArray(r.j.files) ? r.j.files : [], pending: Number(r.j.pending) || 0, via: "server" };
+    if (!v.pending) MEDIA_MEM.set(key, { at: Date.now(), v });
+    return v;
+  }
+  // Квиток уже не дійсний (людина вийшла з групи) — на екран входу.
+  if (r.status === 403 && r.j.gate) {
+    if (GATE_RECHECK) GATE_RECHECK();
+    throw Object.assign(new Error("gate"), { gate: true });
+  }
+  try {
+    const [folders, files] = await Promise.all([
+      kind !== "media" ? driveList(folderId, true) : Promise.resolve([]),
+      kind !== "folders" ? driveList(folderId, false) : Promise.resolve([]),
+    ]);
+    return { folders, files, pending: 0, via: "direct" };
+  } catch (e) {
+    throw new Error(String((r.j && r.j.error) || (e && e.message) || `сервер відповів ${r.status}`));
+  }
 }
 const SECTION_LABELS = {
   about: "Про місце", booking: "Запис у поїздку", difficulty: "Складність", weather: "Погода",
@@ -10588,6 +10782,83 @@ const DBF_TEXT = {
   },
 };
 
+// ── Лінії замість номерів рейсів (v180) ──────────────────────────────
+// Посилання DB дає регіональним поїздам лише номер рейсу («57511»), а
+// учасники знають лінію («RE 71»). Сервер (api/fill-trip.js f6, mode
+// «lines») шукає лінію у відкритому розкладі Transitous — лише там, де
+// збігаються номер рейсу й хвилина відправлення. Нічого не зберігається,
+// доки організатор не натисне «Зберегти поїздку»; є «Скасувати».
+const LINE_LONG = /^(ICE|IC|EC|ECE|RJX?|NJ|EN|FLX|TGV|IR|D)$/i;
+const LINE_NOT_TRAIN = /^(bus|str|tram|u|sev|schiff|fähre|faehre|ast|ruf|taxi)$/i;
+function trainIsRunNumber(v) {
+  const s = String(v || "").replace(/\s*\(\s*\d{3,6}\s*\)\s*$/, "").replace(/\s+/g, " ").trim().replace(/^([A-Za-zÄÖÜäöü]{1,4})(\d{1,5})$/, "$1 $2");
+  if (!s) return false;
+  if (/^\d+$/.test(s)) return true;
+  const m = s.match(/^([A-Za-zÄÖÜäöü]{1,5}) ?(\d+)$/);
+  return Boolean(m) && !LINE_LONG.test(m[1]) && !LINE_NOT_TRAIN.test(m[1]) && m[2].length >= 4;
+}
+const trainKey = (v) => String(v || "").replace(/\s+/g, "").toLowerCase();
+const trainsWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "поїзд" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "поїзди" : "поїздів");
+function LineFix({ pin, tripDate, journeys, onApply, onRestore }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);     // { ok, text, warn? }
+  const [undo, setUndo] = useState(null);
+  const count = journeys.reduce((a, j) => a + (j.legs || []).filter((l) => trainIsRunNumber(l.train)).length, 0);
+  if (count === 0 && !msg) return null;
+  const run = async () => {
+    if (busy || count === 0) return;
+    if (!tripDate) { setMsg({ ok: false, text: "Спершу вкажіть дату поїздки — за нею шукаються поїзди." }); return; }
+    setBusy(true); setMsg(null);
+    let r;
+    try {
+      r = await apiJson("/api/fill-trip", { pin: pin || "", mode: "lines", date: tripDate,
+        journeys: journeys.map((j) => ({ legs: (j.legs || []).map((l) => ({ from: l.from || "", fromTime: l.fromTime || "", to: l.to || "", toTime: l.toTime || "", train: l.train || "" })) })) });
+    } catch { r = { status: 0, j: {} }; }
+    setBusy(false);
+    if (r.status !== 200 || !r.j.ok) {
+      setMsg({ ok: false, text: r.status === 400 && r.j.code === "mode" ? "На сервері ще старий api/fill-trip.js — завантаж файли v181." : `Не вдалося: ${r.j.error || (r.status ? `сервер відповів ${r.status}` : "немає зв'язку")}` });
+      return;
+    }
+    const changed = (r.j.changed || []).filter((c) => c && c.now);
+    if (changed.length === 0) {
+      setMsg({ ok: false, text: "Ліній не знайдено — номери лишились. Можна дописати лінію вручну (як «RE 71») або взяти поїзди зі скріншота DB." });
+      return;
+    }
+    const snap = onApply(changed);
+    setUndo(snap);
+    // Ті самі поїзди в кількох відправленнях — одна пара «номер → лінія».
+    const pairs = [...new Set(changed.map((c) => `${c.old} → ${c.now}`))];
+    const shown = pairs.slice(0, 5).join(", ") + (pairs.length > 5 ? " та інші" : "");
+    const missed = (r.j.missed || []).length;
+    setMsg({ ok: true, text: `Оновлено ${changed.length} ${trainsWord(changed.length)}: ${shown}. Перевірте й натисніть «Зберегти поїздку».`,
+      warn: missed ? `Не знайдено для ${missed} — там лишився номер рейсу; можна виправити вручну.` : "" });
+  };
+  return (
+    <div data-linefix="box" style={{ background: C.yellowSoft, border: `1px solid ${C.yellow}`, borderRadius: 12, padding: "10px 12px", margin: "0 0 12px" }}>
+      {count > 0 && (
+        <>
+          <p style={{ margin: "0 0 8px", fontSize: 13.5, color: C.yellowInk, lineHeight: 1.5, fontWeight: 600 }}>
+            У {count === 1 ? "одному поїзді" : `${count} поїздах`} стоїть номер рейсу (як «57511») замість лінії (як «RE 71»). Учасникам зрозуміліша лінія.
+          </p>
+          <button data-linefix="run" onClick={run} disabled={busy}
+            style={{ width: "100%", border: "none", background: busy ? C.line : C.green, color: "#fff", borderRadius: 10, padding: "10px", fontSize: 14, fontWeight: 800, cursor: busy ? "default" : "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}>
+            <Train size={15} /> {busy ? "Шукаю лінії…" : "Показати лінії замість номерів"}
+          </button>
+        </>
+      )}
+      {msg && <p data-linefix="msg" style={{ margin: count > 0 ? "8px 0 0" : 0, fontSize: 13.5, lineHeight: 1.5, fontWeight: 700, color: msg.ok ? C.greenDark : C.rasp }}>{msg.text}</p>}
+      {msg && msg.warn && <p style={{ margin: "4px 0 0", fontSize: 13, lineHeight: 1.45, color: C.yellowInk }}>{msg.warn}</p>}
+      {undo && (
+        <button data-linefix="undo" onClick={() => { onRestore(undo); setUndo(null); setMsg(null); }}
+          style={{ marginTop: 8, border: `1px solid ${C.line}`, background: "#fff", color: C.muted, borderRadius: 9, padding: "7px 11px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+          Скасувати
+        </button>
+      )}
+      <p style={{ margin: "8px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Лінії — з відкритого розкладу Transitous, лише там, де збігаються номер рейсу й хвилина відправлення.</p>
+    </div>
+  );
+}
+
 // ── Розклад з DB (v144; з v146 — скріншоти, посилання, по частинах) ────
 // Організатор дає з'єднання з DB Navigator чи bahn.de: скріншот, текст
 // «Поділитися» або посилання. Сервер (api/fill-trip.js f4, mode
@@ -11267,6 +11538,19 @@ function TripForm({ initial, onSave, onCancel, others, pin }) {
     return snap;
   };
   const restoreSchedule = (snap) => { set(snap); setOpenJourney(null); setOpenLeg(null); };
+  // v180: лінії замість номерів рейсів — міняємо лише назви тих поїздів,
+  // які за час пошуку ніхто не змінив.
+  const applyLines = (changed) => {
+    const cur = tRef.current;
+    const snap = { journeys: JSON.parse(JSON.stringify(cur.journeys || [])), legs: cur.legs === undefined ? undefined : JSON.parse(JSON.stringify(cur.legs)) };
+    const list = cur.journeys && cur.journeys.length > 0 ? cur.journeys : (cur.legs && cur.legs.length > 0 ? [{ legs: cur.legs }] : []);
+    const next = list.map((j, ji) => ({ ...j, legs: (j.legs || []).map((l, li) => {
+      const c = changed.find((x) => x.ji === ji && x.li === li);
+      return c && trainKey(l.train) === trainKey(c.old) ? { ...l, train: c.now } : l;
+    }) }));
+    set({ journeys: next });
+    return snap;
+  };
   // Одне відправлення з DB (v146): міняються поїзди лише цього відправлення.
   // Номер беремо в мить застосування — поки Claude читав, відправлення
   // могли переставити чи видалити.
@@ -11755,6 +12039,7 @@ function TripForm({ initial, onSave, onCancel, others, pin }) {
           <DbFill pin={pin} tripDate={t.date || ""} target="all"
             filled={journeys.filter((j) => (j.legs || []).some(legFilled)).length}
             onApply={applySchedule} onRestore={restoreSchedule} />
+          <LineFix pin={pin} tripDate={t.date || ""} journeys={journeys} onApply={applyLines} onRestore={restoreSchedule} />
           <p style={{ fontSize: 13.5, color: C.muted, margin: "0 0 12px", lineHeight: 1.5 }}>
             Кожне <b>відправлення</b> — окремий маршрут із власного міста до спільної цілі.
             Усередині відправлення додавайте поїзди; між ними сама з'явиться пересадка.
@@ -12893,10 +13178,17 @@ export default function App() {
                 <h2 style={{ margin: "0 0 4px", fontSize: 16.5, fontWeight: 800, color: C.ink }}>{t("arcTitle")}</h2>
                 <p style={{ margin: "0 0 13px", fontSize: 14, color: C.muted, lineHeight: 1.5 }}>{t("arcNote")}</p>
                 <DriveArchive folderUrl={DRIVE_URL} isAdmin={isAdmin} adminPin={adminPin} openAlbum={openAlbum} />
-                <a href={DRIVE_URL} target="_blank" rel="noreferrer"
-                  style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: C.green, color: "#fff", borderRadius: 12, padding: "13px", fontSize: 15, fontWeight: 700, textDecoration: "none", marginTop: 4 }}>
-                  <Camera size={16} /> {t("driveButton")}
-                </a>
+                {/* v179: тека на Диску — лише для організатора (власника). Учасники
+                    дивляться й додають фото тут, у застосунку. */}
+                {isAdmin && (
+                  <>
+                    <a data-drive="open" href={DRIVE_URL} target="_blank" rel="noreferrer"
+                      style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: C.green, color: "#fff", borderRadius: 12, padding: "13px", fontSize: 15, fontWeight: 700, textDecoration: "none", marginTop: 4 }}>
+                      <Camera size={16} /> {t("driveButton")}
+                    </a>
+                    <p style={{ margin: "7px 2px 0", fontSize: 12.5, color: C.muted, lineHeight: 1.45, textAlign: "center" }}>Цю кнопку бачите лише ви. Учасники дивляться фото тут, у застосунку.</p>
+                  </>
+                )}
               </div>
             )}
 
@@ -12920,6 +13212,7 @@ export default function App() {
             {tab === "trips" && isAdmin && <PostsPanel pin={adminPin} openSignal={postsSignal} />}
             {tab === "trips" && isAdmin && <div><RedList pin={adminPin} /></div>}
             {tab === "trips" && isAdmin && <TgAccessPanel pin={adminPin} />}
+            {tab === "trips" && isAdmin && <DriveAccessPanel pin={adminPin} />}
             {tab === "trips" && isAdmin && <AutomationsPanel pin={adminPin} auto={auto} setAuto={setAuto} reload={reloadAuto} />}
             {tab === "trips" && isAdmin && trips.length > 0 && (
               <button onClick={translateAll} disabled={!!tProgress} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: "rgba(255,255,255,0.10)", color: "#fff", border: "1.5px dashed rgba(255,255,255,0.45)", padding: "11px", borderRadius: 12, fontSize: 14, fontWeight: 700, cursor: tProgress ? "default" : "pointer", marginBottom: 14, opacity: tProgress ? 0.7 : 1 }}>
