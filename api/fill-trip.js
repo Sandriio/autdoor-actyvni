@@ -1,4 +1,16 @@
-// ═══ Tropa Club · api/fill-trip.js · ВЕРСІЯ f5 ═══
+// ═══ Tropa Club · api/fill-trip.js · ВЕРСІЯ f6 ═══
+// f6 (v180) — НАЗВИ ЛІНІЙ ЗАМІСТЬ НОМЕРІВ РЕЙСІВ. У посиланні DB для
+//   регіональних поїздів є лише номер рейсу («57511»), а не лінія
+//   («RE 71»), і категорія в новій формі («NRE», «NRB», «DRS», «ICd»),
+//   якої f4 не знав — тому в поїздці з'являлися «голі» номери. Тепер:
+//   • категорія розпізнається («NRE» → RE), тож у найгіршому разі буде
+//     «RE 57511» — так DB пише номер рейсу в деталях;
+//   • лінію знаходимо у відкритому розкладі Transitous (transitous.org,
+//     дані DELFI): той самий поїзд — коли збігаються номер рейсу й хвилина
+//     відправлення. Не збіглося — нічого не вигадуємо;
+//   • те саме для тексту «Поділитися» і для відповіді Claude (скріншоти);
+//   • mode "lines" — виправити вже заповнену поїздку: { date, journeys } →
+//     нові назви для поїздів, де стоїть номер рейсу (кнопка в редакторі).
 // f5 (v150) — карта Google My Maps за посиланням. Раніше посилання на карту
 //   My Maps давало «експортуйте у файл», а KML-файл, експортований із
 //   галочкою «мережеве посилання», не мав у собі ні лінії, ні точки — лише
@@ -70,7 +82,7 @@ import zlib from "zlib";
 
 export const config = { maxDuration: 60 };
 
-export const VERSION = "f5";
+export const VERSION = "f6";
 const API = "https://api.anthropic.com/v1";
 const DEFAULT_MODEL = "claude-sonnet-5-5";
 // Запасна модель: якщо основна не прийме параметрів запиту (400) чи її вже
@@ -444,20 +456,43 @@ const reconTime = (v) => {
   const hm = hhmm(`${m[4]}:${m[5]}`);
   return date && hm ? { date, hm } : null;
 };
-// Категорія поїзда з блоку ¶KCC¶ (base64): «CA#DRB» — регіональний (RB),
-// «CA#DRE» — RE, «CA#DBS» — S-Bahn. Потрібна, коли назва — лише номер.
-const KCC_CAT = { DRB: "RB", DRE: "RE", DBS: "S", ICE: "ICE", IC: "IC", EC: "EC", ECE: "ECE", RJ: "RJ", RJX: "RJX", IRE: "IRE", MEX: "MEX", FLX: "FLX" };
-function reconCats(recon, n) {
+// Блок ¶KCC¶ (base64): по рядку «Z#…» на кожен поїзд, поля парами
+// «#НАЗВА#значення»: CA — категорія, ZE — номер рейсу, ZB — назва, як її
+// показує DB (для S-Bahn — лінія «S6», для решти — знову номер). Справжні
+// категорії (f6): «NRE», «NRB» — регіональні, «DRS» — S-Bahn, «ICd» — IC;
+// раніше траплялись і «DRE», «DRB», «DBS».
+const KCC_CAT = { DRB: "RB", DRE: "RE", NRB: "RB", NRE: "RE", DBS: "S", DRS: "S", NRS: "S", ICE: "ICE", IC: "IC", EC: "EC", ECE: "ECE", RJ: "RJ", RJX: "RJX", IRE: "IRE", MEX: "MEX", FLX: "FLX" };
+export function kccCat(code) {
+  const c = String(code || "").trim();
+  if (!c) return "";
+  if (KCC_CAT[c]) return KCC_CAT[c];
+  const base = c.replace(/[a-z]+$/, "");                 // «ICd» → «IC»
+  if (KCC_CAT[base]) return KCC_CAT[base];
+  return /^(ICE|IC|EC|ECE|RJX?|NJ|EN|FLX|TGV)$/.test(base) ? base : "";
+}
+export function reconRides(recon) {
   const i = recon.indexOf("¶KCC¶");
-  if (i < 0) return null;
+  if (i < 0) return [];
   let b = recon.slice(i + 5); const e = b.indexOf("¶"); if (e >= 0) b = b.slice(0, e);
   b = b.trim();
-  if (!b || !/^[A-Za-z0-9+/]+={0,2}$/.test(b)) return null;
+  if (!b || !/^[A-Za-z0-9+/]+={0,2}$/.test(b)) return [];
   let txt = "";
-  try { txt = Buffer.from(b, "base64").toString("latin1"); } catch { return null; }
-  const out = txt.split("\n").filter((l) => l.startsWith("Z#")).map((l) => ((l.match(/#CA#([^#]*)#/) || [])[1] || "").trim());
-  return out.length === n ? out : null;
+  try { txt = Buffer.from(b, "base64").toString("latin1"); } catch { return []; }
+  return txt.split("\n").filter((l) => l.startsWith("Z#")).map((l) => {
+    const p = l.split("#"), o = {};
+    for (let k = 1; k + 1 < p.length; k += 2) o[p[k]] = p[k + 1];
+    return o;
+  });
 }
+// Координати станції з запису recon: X — довгота, Y — широта (×10⁶).
+const reconSpot = (v) => {
+  const f = {};
+  String(v || "").split("@").forEach((pair) => { const i = pair.indexOf("="); if (i > 0) f[pair.slice(0, i)] = pair.slice(i + 1); });
+  const lon = Number(f.X) / 1e6, lat = Number(f.Y) / 1e6;
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) > 1 && Math.abs(lon) > 0.1 ? { lat, lon } : null;
+};
+// Номер рейсу з назви: «57511» → «57511», «IC 185» → «185», «S6» → «».
+const tailNum = (v) => { const m = line(v, 40).match(/(?:^|\s)0*(\d{2,6})$/); return m ? m[1] : ""; };
 export function parseRecon(recon) {
   const s = String(recon || "");
   if (!s || s.length > 30000) return null;
@@ -478,11 +513,21 @@ export function parseRecon(recon) {
     const name = String(p[5] || "").replace(/\s+/g, " ").trim();
     if (!from || !to || !dep || !arr || !name) return null;
     if (!date) date = dep.date;
-    legs.push({ from, fromTime: dep.hm, platform: "", train: trainName(name), to, toTime: arr.hm, toPlatform: "", transfer: "" });
+    // _a, _z, _dd, _ad, _num, _cat — для пошуку лінії (f6); у поїздку не йдуть.
+    legs.push({ from, fromTime: dep.hm, platform: "", train: trainName(name), to, toTime: arr.hm, toPlatform: "", transfer: "",
+      _a: reconSpot(p[1]), _z: reconSpot(p[2]), _dd: dep.date, _ad: arr.date, _num: tailNum(name), _cat: "" });
   }
   if (legs.length === 0) return null;
-  const cats = reconCats(s, legs.length);
-  if (cats) legs.forEach((l, k) => { if (/^\d+$/.test(l.train) && KCC_CAT[cats[k]]) l.train = `${KCC_CAT[cats[k]]} ${l.train}`; });
+  const rides = reconRides(s);
+  if (rides.length === legs.length) legs.forEach((l, k) => {
+    const r = rides[k];
+    const n = tailNum(r.ZE) || (/^\d+$/.test(String(r.ZE || "").trim()) ? String(r.ZE).trim().replace(/^0+/, "") : "");
+    if (n) l._num = n;
+    l._cat = kccCat(r.CA);
+    const zb = trainName(r.ZB);
+    if (/[A-Za-zÄÖÜäöü]/.test(zb) && !/[A-Za-zÄÖÜäöü]/.test(l.train)) l.train = zb;
+    if (/^\d+$/.test(l.train) && l._cat) l.train = `${l._cat} ${l.train}`;
+  });
   return { date, legs };
 }
 
@@ -513,6 +558,154 @@ export async function fetchDbConnection(vbid, fetchFn = fetch, ms = 6000) {
   const d = String((j && j.hinfahrtDatum) || "").match(/^\d{4}-\d{2}-\d{2}/);
   return { ok: true, date: (d && isoDate(d[0])) || rc.date, legs: rc.legs };
 }
+
+// ── Назви ліній з відкритого розкладу (f6) ───────────────────────────
+// DB у посиланні дає регіональним поїздам лише номер рейсу («57511»), а
+// люди знають лінію («RE 71»). Лінію беремо з Transitous (transitous.org,
+// громадський сервіс на відкритих даних DELFI; просить відкритий код,
+// некомерційне й помірне використання і назву застосунку в User-Agent).
+// Той самий поїзд — коли збігаються номер рейсу й хвилина відправлення
+// (без номера — відправлення й прибуття). Інакше назву не чіпаємо.
+const TRANSITOUS = "https://api.transitous.org/api";
+const T_UA = "TropaClub/1.0 (+https://tropa-club.vercel.app; non-commercial community trips)";
+const LONG_CATS = new Set(["ICE", "IC", "EC", "ECE", "RJ", "RJX", "NJ", "EN", "FLX", "TGV", "IR", "D"]);
+const REGIONAL_MODES = new Set(["REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "SUBURBAN", "RAIL", "METRO"]);
+// Автобус, трамвай, метро, корабель: «Bus 9606» — це і є лінія.
+const NOT_TRAIN = /^(bus|str|tram|u|sev|schiff|fähre|faehre|ast|ruf|taxi)$/i;
+// Номер рейсу замість лінії: «57511», «RE 57511», «RB 32503». Далекі
+// поїзди («IC 185», «ICE 513») так і пишуться — їх не чіпаємо.
+export function needsLine(train) {
+  const s = trainName(train);
+  if (!s) return false;
+  if (/^\d+$/.test(s)) return true;
+  const m = s.match(/^([A-Za-zÄÖÜäöü]{1,5}) ?(\d+)$/);
+  if (!m || LONG_CATS.has(m[1].toUpperCase()) || NOT_TRAIN.test(m[1])) return false;
+  return m[2].length >= 4;
+}
+const BERLIN_FMT = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+// Берлінський час «2026-12-27» + «13:44» → мілісекунди UTC (з літнім часом).
+export function berlinMs(date, hm) {
+  const d = isoDate(date), h = hhmm(hm);
+  if (!d || !h) return NaN;
+  const [y, mo, dd] = d.split("-").map(Number), [H, M] = h.split(":").map(Number);
+  const want = Date.UTC(y, mo - 1, dd, H, M);
+  let t = want - 3600000;
+  for (let i = 0; i < 3; i++) {
+    const p = Object.fromEntries(BERLIN_FMT.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    const shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute);
+    if (shown === want) break;
+    t += want - shown;
+  }
+  return t;
+}
+const nextDay = (date) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+async function tGet(path, ms, fetchFn) {
+  try {
+    const r = await fetchFn(`${TRANSITOUS}${path}`, { headers: { Accept: "application/json", "User-Agent": T_UA }, signal: AbortSignal.timeout(ms) });
+    if (!r.ok) return { ok: false, status: r.status };
+    return { ok: true, j: await r.json() };
+  } catch { return { ok: false, status: 0 }; }
+}
+// Назва станції DB («Türkheim(Bay)Bf», «München Hbf Gl.27-36») → варіанти
+// для пошуку: як є, без колій, з «Bahnhof» замість «Bf».
+export function stopQueries(name) {
+  const a = line(name, 80);
+  const b = a.replace(/\s*\b(Gl\.?|Gleis)\s*\d[\d\-–]*.*$/i, "").replace(/\s*\((tief|oben)\)\s*$/i, "").trim();
+  const c = b.replace(/\(([^)]*)\)/g, " ").replace(/\bHbf\b\.?/g, "Hauptbahnhof").replace(/\bBf\b\.?/g, "Bahnhof").replace(/\s+/g, " ").trim();
+  return [...new Set([a, b, c].filter((x) => x.length >= 3))];
+}
+const deNorm = (v) => String(v || "").toLowerCase().replace(/ä/g, "a").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ß/g, "ss");
+const firstWord = (v) => (deNorm(v).match(/[a-z]{3,}/) || [""])[0];
+// Зупинка підходить, якщо в її назві чи в назві міста (areas) є перше
+// слово назви DB: «Türkheim (Bay) Bahnhof», «Hauptbahnhof» у «München».
+const stopFits = (x, want) => {
+  const hay = [x.name, ...(Array.isArray(x.areas) ? x.areas.map((a) => (a && (a.name || a)) || "") : [])].map(deNorm).join(" ");
+  return Boolean(want) && new RegExp(`(^|[^a-z])${want}([^a-z]|$)`).test(hay);
+};
+const stationish = (x) => /bahnhof|hbf|\bbf\b|station/.test(deNorm(x.name));
+async function tStop(name, mem, fetchFn) {
+  const key = line(name, 80).toLowerCase();
+  if (!key) return null;
+  if (mem.has(key)) return mem.get(key);
+  const job = (async () => {
+    const want = firstWord(name);
+    for (const q of stopQueries(name)) {
+      const r = await tGet(`/v1/geocode?${new URLSearchParams({ text: q, language: "de" })}`, 4500, fetchFn);
+      const arr = r.ok ? (Array.isArray(r.j) ? r.j : (r.j && r.j.results) || []) : [];
+      const hits = arr.filter((x) => x && x.type === "STOP" && Number.isFinite(x.lat) && Number.isFinite(x.lon) && (x.lat || x.lon)
+        && (!x.country || ["DE", "AT", "CH"].includes(x.country)) && stopFits(x, want));
+      const hit = hits.find(stationish) || hits[0];
+      if (hit) return { lat: hit.lat, lon: hit.lon, name: hit.name };
+    }
+    return null;
+  })();
+  mem.set(key, job);
+  return job;
+}
+// Поїзд між двома точками о цій хвилині → лінія («RE 71») або "".
+async function tLine(a, z, depMs, arrMs, num, fetchFn) {
+  const q = new URLSearchParams({
+    fromPlace: `${a.lat.toFixed(6)},${a.lon.toFixed(6)}`, toPlace: `${z.lat.toFixed(6)},${z.lon.toFixed(6)}`,
+    time: new Date(depMs - 10 * 60000).toISOString(), maxTransfers: "0", maxPreTransitTime: "300", maxPostTransitTime: "300",
+  });
+  let r = await tGet(`/v5/plan?${q}`, 6000, fetchFn);
+  if (!r.ok && r.status === 404) r = await tGet(`/v6/plan?${q}`, 6000, fetchFn);
+  if (!r.ok) return "";
+  for (const it of (r.j && r.j.itineraries) || []) {
+    const rides = ((it && it.legs) || []).filter((l) => l && l.tripId);
+    if (rides.length !== 1) continue;
+    const x = rides[0];
+    const st = Date.parse(x.scheduledStartTime || (x.from && x.from.scheduledDeparture) || "");
+    const en = Date.parse(x.scheduledEndTime || (x.to && x.to.scheduledArrival) || "");
+    const tn = String(x.tripShortName || "").trim().replace(/^0+/, "");
+    const same = num ? tn === num && Math.abs(st - depMs) <= 3 * 60000
+      : st === depMs && (!Number.isFinite(arrMs) || Math.abs(en - arrMs) <= 60000);
+    if (!same) continue;
+    if (!REGIONAL_MODES.has(String(x.mode || "").toUpperCase())) return "";
+    const nm = trainName(String(x.displayName || x.routeShortName || "").replace(/\s*\(\d+\)\s*$/, ""));
+    return /[A-Za-zÄÖÜäöü]/.test(nm) && nm.length <= 12 && !needsLine(nm) ? nm : "";
+  }
+  return "";
+}
+// Лінії замість номерів рейсів у всіх поїздах, де це потрібно. Міняє legs
+// на місці. date — дата першого відправлення (поїзд після півночі — наступна).
+export async function fixLines(journeys, date, opts = {}) {
+  const fetchFn = opts.fetch || fetch;
+  const deadline = opts.deadline || Date.now() + 20000;
+  const mem = new Map();
+  const tasks = [];
+  (journeys || []).forEach((j, ji) => ((j && j.legs) || []).forEach((l, li) => { if (l && needsLine(l.train)) tasks.push({ ji, li, l }); }));
+  const out = { changed: [], missed: [] };
+  let next = 0;
+  const one = async (t) => {
+    const l = t.l;
+    const d0 = isoDate(l._dd) || isoDate(date);
+    const depMs = berlinMs(d0, l.fromTime);
+    const ad = isoDate(l._ad) || (d0 && hhmm(l.toTime) && hhmm(l.toTime) < hhmm(l.fromTime) ? nextDay(d0) : d0);
+    const arrMs = berlinMs(ad, l.toTime);
+    const num = l._num || tailNum(l.train);
+    if (!Number.isFinite(depMs) || Date.now() > deadline - 2500) return "";
+    const [a, z] = await Promise.all([l._a || tStop(l.from, mem, fetchFn), l._z || tStop(l.to, mem, fetchFn)]);
+    if (!a || !z || Date.now() > deadline - 1500) return "";
+    return tLine(a, z, depMs, arrMs, num, fetchFn);
+  };
+  const worker = async () => {
+    while (next < tasks.length) {
+      const t = tasks[next++];
+      const old = t.l.train;
+      let nm = "";
+      try { nm = await one(t); } catch { nm = ""; }
+      if (nm) { t.l.train = nm; out.changed.push({ ji: t.ji, li: t.li, old, now: nm }); }
+      else {
+        if (/^\d+$/.test(old) && t.l._cat) t.l.train = `${t.l._cat} ${old}`;
+        out.missed.push({ ji: t.ji, li: t.li, old: t.l.train });
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  return out;
+}
+const LINE_MISS = "Лінію знайдено не для всіх поїздів — там лишився номер рейсу (як «RE 57511»). Можна дописати лінію вручну або додати скріншот.";
 
 const sameStation = (a, b) => {
   const n = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9äöüß]+/g, "");
@@ -1050,7 +1243,7 @@ export default async function handler(req, res) {
 
   // Перевірка без витрат: GET /v1/models/<модель> токенів не витрачає.
   if (req.method === "GET") {
-    const report = { "версія": VERSION, "що вміє": "оголошення для Telegram · розклад з DB (текст, посилання, скріншоти) · точки маршруту (GPX/KML, Google Maps)", "модель": E.model };
+    const report = { "версія": VERSION, "що вміє": "оголошення для Telegram · розклад з DB (текст, посилання, скріншоти) · назви ліній замість номерів рейсів (Transitous) · точки маршруту (GPX/KML, Google Maps)", "модель": E.model };
     report["ключ Claude"] = !K.key ? "немає"
       : K.from === "ANTHROPIC_API_KEY" ? "є"
       : `є — у змінній «${K.from}» (назва з опискою, але сервер її знаходить; чи сам ключ дійсний — див. «ключ працює»)`;
@@ -1106,6 +1299,20 @@ export default async function handler(req, res) {
       return;
     }
 
+    // f6: лінії замість номерів рейсів у вже заповненій поїздці (без Claude).
+    // Відповідь — нова назва для кожного поїзда в тому самому порядку.
+    if (mode === "lines") {
+      const date = isoDate(body.date || body.tripDate);
+      if (!date) { res.status(400).json({ error: "у поїздки немає дати — вкажіть її, щоб знайти поїзди", code: "date" }); return; }
+      const js = list(body.journeys, 12).map((j) => ({ legs: list(j && j.legs, 10).map((l) => ({
+        from: line(l && l.from, 80), fromTime: hhmm(l && l.fromTime), to: line(l && l.to, 80), toTime: hhmm(l && l.toTime), train: trainName(l && l.train),
+      })) }));
+      const fx = await fixLines(js, date, { deadline: started + BUDGET_MS - 5000 });
+      res.status(200).json({ ok: true, journeys: js.map((j) => ({ legs: j.legs.map((l) => ({ train: l.train })) })),
+        changed: fx.changed, missed: fx.missed, source: "transitous" });
+      return;
+    }
+
     // Розклад з DB (f4): текст, посилання й скріншоти. Частина шляхів —
     // без Claude (текст «Поділитися» прямого з'єднання, посилання DB).
     if (mode === "schedule") {
@@ -1127,15 +1334,19 @@ export default async function handler(req, res) {
       if (images.length === 0) {
         if (db && db.ok) {
           const legs = mergeShare(db.legs.map((l) => ({ ...l })), share);
+          // f6: лінія замість номера рейсу («57511» → «RE 71»).
+          const fx = target === "return" ? { missed: [] } : await fixLines([{ legs }], db.date || (share && share.date) || tripDate, { deadline: started + BUDGET_MS - 6000 });
           const miss = legs.some((l, k) => (!l.platform) || (k === legs.length - 1 && !l.toPlatform));
-          const note = miss ? "Колій пересадок DB у посиланні не дає — допиши їх або додай скріншот." : "";
-          res.status(200).json({ ok: true, source: "db", ...scheduleFromLegs(legs, db.date || (share && share.date), target, note) });
+          const note = [miss ? "Колій пересадок DB у посиланні не дає — допиши їх або додай скріншот." : "", fx.missed.length ? LINE_MISS : ""].filter(Boolean).join(" ");
+          res.status(200).json({ ok: true, source: "db", ...scheduleFromLegs(legs, db.date || (share && share.date), target, note), lines: fx.changed.length });
           return;
         }
         if (share && share.direct) {
           const f = share.from, z = share.to;
-          const num = /^\d+$/.test(f.train) ? `У тексті DB лише номер поїзда (${f.train}) — назву лінії (як «RE 70») можна дописати.` : "";
-          res.status(200).json({ ok: true, source: "share", ...scheduleFromLegs([{ from: f.station, fromTime: f.time, platform: f.platform, train: f.train, to: z.station, toTime: z.time, toPlatform: z.platform }], share.date, target, num) });
+          const legs = [{ from: f.station, fromTime: f.time, platform: f.platform, train: f.train, to: z.station, toTime: z.time, toPlatform: z.platform }];
+          const fx = target === "return" ? { missed: [] } : await fixLines([{ legs }], share.date || tripDate, { deadline: started + BUDGET_MS - 6000 });
+          const num = fx.missed.length && /^(?:[A-Za-z]+ )?\d+$/.test(legs[0].train) ? `У тексті DB лише номер рейсу (${legs[0].train}) — назву лінії (як «RE 70») можна дописати.` : "";
+          res.status(200).json({ ok: true, source: "share", ...scheduleFromLegs(legs, share.date, target, num), lines: fx.changed.length });
           return;
         }
         if (share && !share.direct && target !== "return") {
@@ -1165,7 +1376,10 @@ export default async function handler(req, res) {
       if (!a.raw) { res.status(a.status).json(a.body); return; }
       const out = cleanSchedule(a.raw);
       if (target === "journey" && out.journeys.length > 1) out.journeys = out.journeys.slice(0, 1);
-      res.status(200).json({ ok: true, source: images.length ? "shots" : "claude", ...out, ...a.meta });
+      // f6: зі скріншотів Claude бере лінію; лише номер (текст, посилання) — шукаємо лінію.
+      const fx = await fixLines(out.journeys, out.date || tripDate, { deadline: started + BUDGET_MS - 4000 });
+      if (fx.missed.length) out.notes = [out.notes, LINE_MISS].filter(Boolean).join(" ").slice(0, 400);
+      res.status(200).json({ ok: true, source: images.length ? "shots" : "claude", ...out, lines: fx.changed.length, ...a.meta });
       return;
     }
 

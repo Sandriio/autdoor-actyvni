@@ -1,4 +1,15 @@
-// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g10 ═══
+// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g11 ═══
+// g11 (v179) — ФОТО НА ДИСКУ ЛИШЕ ДЛЯ УЧАСНИКІВ. Тека архіву на Google Диску
+//      більше не відкрита за посиланням, тож перелік альбомів і файлів
+//      застосунок бере тут, а не з Диска напряму:
+//      • дія media { token, folder, kind } — що лежить у теці (теки, фото й
+//        відео), лише з чинним квитком учасника (чи організатора). Питає міст
+//        (Apps Script b9, media_list); відповідь пам'ятаємо 60 с. Міст ще b8
+//        (не знає дії) — { ok:false, code:"bridge-old" }: застосунок тоді
+//        читає Диск напряму, як раніше (працює, поки тека відкрита);
+//      • дія media_admin { pin, op } — панель організатора «Фото на Google
+//        Диску»: info (стан, scan — ще й порахувати файли), close (один крок
+//        закриття теки), open (повернути доступ за посиланням — лише перегляд).
 // g10 (v178) — «ПУБЛІКУЮ САМ»: повідомлення й правки в групі (лише гілки
 //      анонсів і календаря, лише від організатора) йдуть у ppTgGroup
 //      (api/auto.js, a9): бот упізнає пересланий організатором готовий пост,
@@ -149,7 +160,7 @@ import zlib from "zlib";
 import { autoAction, loadAuto, wlMe, wlJoin, wlLeave, wlGate, wlPromote, fbMe, fbSend, missingTable as autoMissing, ppTgButton, ppTgMessage, ppTgGroup } from "./auto.js";
 
 export const config = { maxDuration: 30 };
-export const VERSION = "g10";
+export const VERSION = "g11";
 
 // g6: початок запису — понеділок о 18:00 «за два тижні» (берлінський час).
 // Те саме правило — openDayOf у push-cron.js і bookingOpenDay у App.jsx.
@@ -1043,6 +1054,61 @@ function sendJson(req, res, status, obj) {
   res.status(status).json(obj);
 }
 
+// ── Фото на Диску (g11): перелік через міст ─────────────────────────
+// Тека архіву закрита — Диск напряму застосунку нічого не покаже. Перелік
+// дає міст (Apps Script від імені власника теки); сервер лише перевіряє,
+// хто питає, і пам'ятає відповідь хвилину (учасники дивляться ті самі теки).
+const MEDIA_ID = /^[A-Za-z0-9_-]{10,100}$/;
+const MEDIA_TTL = 60000;
+const MEDIA_MEM = new Map();
+export function mediaReset() { MEDIA_MEM.clear(); }
+async function bridgeAsk(action, payload, ms = 25000) {
+  const url = process.env.DRIVE_BRIDGE_URL, secret = process.env.DRIVE_BRIDGE_SECRET;
+  if (!url || !secret) return { code: "nobridge", error: "міст до Диска не налаштовано (DRIVE_BRIDGE_URL, DRIVE_BRIDGE_SECRET у Vercel)" };
+  let r;
+  try {
+    r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, redirect: "follow", body: JSON.stringify({ ...(payload || {}), action, secret }), signal: AbortSignal.timeout(ms) });
+  } catch (e) { return { code: "bridge", error: `міст не відповів (${String((e && e.message) || e).slice(0, 80)})` }; }
+  const txt = await r.text();
+  let j = null;
+  try { j = JSON.parse(txt); } catch { j = null; }
+  if (!j) return { code: "bridge", error: `міст відповів не JSON (${r.status})` };
+  if (j.error === "невідома дія") return { code: "bridge-old", error: "міст старої версії — онови скрипт моста до b9" };
+  if (j.error) return { code: String(j.code || "bridge").slice(0, 20), error: `міст: ${String(j.error).slice(0, 240)}`, state: j.state || null };
+  return { j };
+}
+export async function mediaList(folder, kind, fresh) {
+  const f = MEDIA_ID.test(String(folder || "")) ? String(folder) : "";
+  const k = ["folders", "media", "both"].includes(kind) ? kind : "media";
+  const key = `${f || "root"}|${k}`;
+  const hit = MEDIA_MEM.get(key);
+  if (!fresh && hit && Date.now() - hit.at < MEDIA_TTL) return { status: 200, j: { ...hit.v, cached: true } };
+  const a = await bridgeAsk("media_list", { folderId: f, kind: k });
+  if (a.code === "bridge-old" || a.code === "nobridge") return { status: 200, j: { ok: false, code: a.code, error: a.error } };
+  if (a.code) return { status: a.code === "folder" || a.code === "service" ? 404 : 502, j: { ok: false, code: a.code, error: a.error } };
+  const j = a.j;
+  const v = {
+    ok: true,
+    folders: Array.isArray(j.folders) ? j.folders : undefined,
+    files: Array.isArray(j.files) ? j.files : undefined,
+    pending: Number(j.pending) || 0,
+    closed: Boolean(j.closed),
+  };
+  if (!v.pending) {
+    if (MEDIA_MEM.size >= 200) MEDIA_MEM.delete(MEDIA_MEM.keys().next().value);
+    MEDIA_MEM.set(key, { at: Date.now(), v });
+  }
+  return { status: 200, j: v };
+}
+export async function mediaAdmin(op, body) {
+  const map = { info: "archive_info", close: "archive_close", open: "archive_open" };
+  if (!map[op]) return { status: 400, j: { ok: false, error: "невідома дія", code: "op" } };
+  const a = await bridgeAsk(map[op], op === "info" ? { scan: Boolean(body.scan) } : op === "close" ? { restart: Boolean(body.restart) } : {}, 27000);
+  if (op !== "info") MEDIA_MEM.clear();
+  if (a.code) return { status: 200, j: { ok: false, code: a.code, error: a.error, state: a.state || null } };
+  return { status: 200, j: { ...a.j, ok: true } };
+}
+
 export default async function handler(req, res) {
   const C = env();
   const E = { url: C.url, svc: C.svc, anon: C.anon };
@@ -1097,7 +1163,7 @@ export default async function handler(req, res) {
   const action = String(body.action || "");
   try {
     // Для дій застосунку перевірка діє, лише коли все налаштовано (ready).
-    const needReady = ["status", "check", "begin", "poll", "link", "pin", "trips", "rpc", "wl_me", "wl_join", "wl_leave", "fb_me", "fb_send"].includes(action);
+    const needReady = ["status", "check", "begin", "poll", "link", "pin", "trips", "rpc", "wl_me", "wl_join", "wl_leave", "fb_me", "fb_send", "media"].includes(action);
     const rd = wanted && needReady ? await ready(C, E) : null;
     const gate = wanted && (!needReady || Boolean(rd && rd.ok));
     const devOpts = () => {
@@ -1128,6 +1194,27 @@ export default async function handler(req, res) {
       const trips = all.filter((t) => t.draft !== true && t.archived !== true);
       const teasers = all.filter((t) => t.draft === true && t.archived !== true).map((t) => String(t.heroGradient || ""));
       sendJson(req, res, 200, { gate, ok: true, trips, teasers });
+      return;
+    }
+
+    // g11: що лежить у теці архіву на Диску — лише учасникам (як і поїздки).
+    if (action === "media") {
+      res.setHeader("Cache-Control", "no-store");
+      if (!gate && !isProd()) { res.status(403).json(PREVIEW_NO); return; }
+      if (gate) {
+        const who = await checkToken(E, C, body.token, false, devOpts());
+        if (!who.ok) { res.status(403).json({ gate: true, ok: false, reason: who.reason || "bad", group: C.group, join: groupLink(C.group) }); return; }
+      }
+      const r = await mediaList(body.folder, body.kind, Boolean(body.fresh));
+      res.status(r.status).json(r.j);
+      return;
+    }
+    // g11: панель організатора «Фото на Google Диску».
+    if (action === "media_admin") {
+      res.setHeader("Cache-Control", "no-store");
+      if (!(await pinOk(E, body.pin))) { res.status(403).json({ error: "потрібен PIN організатора", code: "pin" }); return; }
+      const r = await mediaAdmin(String(body.op || "info"), body);
+      res.status(r.status).json(r.j);
       return;
     }
 
