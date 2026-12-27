@@ -1,4 +1,25 @@
-// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a9 ═══
+// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a10 ═══
+// a10 (v183) — НА ПЕРЕВІРКУ ОДРАЗУ Й ГІЛКИ ЛИШЕ ДЛЯ ЧИТАННЯ.
+//   • ppReview (ppReview, увімкнено): щойно в теці з'являється нова версія —
+//     готовий пост чи варіанти картинок, — годинник (за ≤5 хв) надсилає її
+//     власникові групи в чат з ботом, о будь-якій порі. Під постом —
+//     «✅ Затвердити» (ppa:), «✏️ Змінити текст» (ppe:), «🔁 Переробити»
+//     (ppr: → відповідь з тим, що змінити → st.rework) і «Готові пости».
+//     Затвердив тут — одразу закриваємо перевірку й (у «Публікую сам»)
+//     шлемо готовий пост для пересилання. Push «нові пости» за тією самою
+//     версією вже не дублюємо. Уночі (22:00–08:00) — без звуку. Переслав пост
+//     просто з перевірки — бот теж упізнає його (відбитки фото). Стан —
+//     tg_settings «auto_pprv»; у застосунку — рядок «📨 … у вашому чаті з ботом».
+//   • «Публікую сам»: час виходу вже минув (звіт затвердили після 21:00) —
+//     інструкція «надішліть одразу», а не «запланувати» на минулий час.
+//   • Поки пост у черзі Claude (claude_*), теку на Диску переглядаємо щоразу
+//     (раз на 5 хв), а не раз на 15 хв, — нова версія швидше йде на перевірку.
+//     Саме завдання «готові пости» з 27.12 запускається щогодини.
+//   • roGuard (roOn, увімкнено): у гілках анонсів і календаря бот видаляє
+//     повідомлення учасників (не власника, не адміністраторів, не від імені
+//     групи, не ботів, не службові) і раз на 12 год пояснює людині в
+//     особистих. Потрібне право «Видаляти повідомлення» (botRights.canDelete).
+//     Лічильник і помилка — tg_settings «auto_ro» (op get → ro).
 // a9 (v178) — «ПУБЛІКУЮ САМ» (ppManual, увімкнено за замовчуванням). Пост бота
 //   людина рідним редактором Telegram змінити не може — лише своє
 //   повідомлення. Тому бот більше не публікує сам: щойно пост затверджено,
@@ -93,7 +114,7 @@
 // Телефони напряму ці таблиці не читають: лише сервер, службовим ключем.
 // ═══════════════════════════════════════════════════════════════════
 
-export const AUTO_VERSION = "a9";
+export const AUTO_VERSION = "a10";
 const TZ = "Europe/Berlin";
 const TG = "https://api.telegram.org";
 
@@ -107,6 +128,8 @@ export const AUTO_DEFAULTS = Object.freeze({
   ppAnons: true, ppFakty: true, ppZvit: true, ppKal: true,
   ppCopy: true,                                // a6: копія затвердженого поста організаторові в чат з ботом
   ppManual: true,                              // a9: «Публікую сам» — бот не публікує, шле готовий пост для пересилання
+  ppReview: true,                              // a10: нова версія поста — одразу організаторові в Telegram на перевірку
+  roOn: true,                                  // a10: гілки анонсів і календаря — лише для читання (повідомлення учасників бот видаляє)
   remindOn: true,                            // v174: субота першого тижня запису, 18:00 — «Ще можна записатися»
   noteOn: true,                                // v170: #примітка «поїздка 100% відбудеться» — відповідь на анонс
   lastCallOn: true,                            // v170: #нагадування напередодні дедлайну о 18:00 — відповідь на анонс
@@ -237,7 +260,7 @@ export function normCfg(raw) {
   return {
     annOn: b("annOn"), annTopic: intIn(r.annTopic, 0, 2147483647, 0), annLink: clean(r.annLink, 200),
     thanksOn: b("thanksOn"),
-    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), ppCopy: b("ppCopy"), ppManual: b("ppManual"), remindOn: b("remindOn"), noteOn: b("noteOn"), lastCallOn: b("lastCallOn"), extOn: b("extOn"),
+    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), ppCopy: b("ppCopy"), ppManual: b("ppManual"), ppReview: b("ppReview"), roOn: b("roOn"), remindOn: b("remindOn"), noteOn: b("noteOn"), lastCallOn: b("lastCallOn"), extOn: b("extOn"),
     schedOn: b("schedOn"), schedTopic: intIn(r.schedTopic, 0, 2147483647, 0), schedLink: clean(r.schedLink, 200),
     minOn: b("minOn"), minPeople: intIn(r.minPeople, 1, 50, AUTO_DEFAULTS.minPeople), minHour: intIn(r.minHour, 6, 22, AUTO_DEFAULTS.minHour),
     wlOn: b("wlOn"), weekOn: b("weekOn"), fbOn: b("fbOn"), backupOn: b("backupOn"),
@@ -270,6 +293,7 @@ async function putKV(E, key, value) {
 export async function saveCfg(E, cur, patch) {
   const next = normCfg({ ...(cur || {}), ...(patch || {}) });
   await putKV(E, "auto", next);
+  PP_GC = { at: 0 };   // a10: гілки й «лише для читання» — одразу за новими налаштуваннями
   return next;
 }
 
@@ -388,6 +412,7 @@ export async function botRights(T) {
     admin: Boolean(r && (r.status === "administrator" || r.status === "creator")),
     canPin: Boolean(r && (r.status === "creator" || r.can_pin_messages === true)),
     canTopics: Boolean(r && (r.status === "creator" || r.can_manage_topics === true)),
+    canDelete: Boolean(r && (r.status === "creator" || r.can_delete_messages === true)),   // a10: гілки лише для читання
   };
 }
 // Перевірка гілки: «друкує…» в ній на кілька секунд — нічого не публікує.
@@ -944,6 +969,7 @@ const PP_KEY_RE = /^(?:(anons|fakty|zvit)-([A-Za-z0-9_-]{1,80})|kalendar-(\d{4}-
 const PP_JSON_RE = /^((?:anons|fakty|zvit)-[A-Za-z0-9_-]{1,80}|kalendar-\d{4}-\d{2})\.v(\d{1,3})\.json$/;
 const PP_IMG_RE = /\.(?:jpe?g|png|webp)$/i;
 const PP_SYNC_MIN = 15;              // як часто годинник переглядає теку на Диску
+const PP_SYNC_FAST_MIN = 4;          // a10: …а поки пост у черзі Claude — щоразу (годинник — раз на 5 хв)
 const PP_PLAN_MIN = 5;               // _plan.json — не частіше ніж раз на 5 хвилин
 const PP_QUIET_FROM = 22 * 60;       // нагадування організаторові не будять:
 const PP_QUIET_TO = 8 * 60;          //   з 22:00 до 08:00 чекають ранку
@@ -1069,13 +1095,15 @@ export async function bridgeCall(action, payload, ms = 25000) {
 // states — рішення організатора за ключами; cache — що лежить у теці на
 // Диску (останній перегляд мостом); meta — службове (_plan.json, закріп).
 export async function ppLoad(E) {
-  const S = { states: {}, cache: { at: "", files: {}, drafts: {}, errors: [], folder: null }, meta: {}, textPosts: {}, copies: {} };
-  const rows = (await db(E, "GET", "tg_settings?or=(key.like.auto_pp:*,key.like.auto_post:*,key.in.(auto_ppc,auto_ppx,auto_ppk))&select=key,value")) || [];
+  const S = { states: {}, cache: { at: "", files: {}, drafts: {}, errors: [], folder: null }, meta: {}, textPosts: {}, copies: {}, reviews: {} };
+  const rows = (await db(E, "GET", "tg_settings?or=(key.like.auto_pp:*,key.like.auto_post:*,key.in.(auto_ppc,auto_ppx,auto_ppk,auto_pprv))&select=key,value")) || [];
   for (const x of rows) {
     if (x.key === "auto_ppc") S.cache = { ...S.cache, ...parseJson(x.value, {}) };
     else if (x.key === "auto_ppx") S.meta = parseJson(x.value, {});
     // a6: копії затверджених постів у чаті організатора з ботом (пише лише годинник).
     else if (x.key === "auto_ppk") S.copies = parseJson(x.value, {});
+    // a10: пости на перевірці в чаті організатора з ботом (пише лише годинник і кнопки).
+    else if (x.key === "auto_pprv") S.reviews = parseJson(x.value, {});
     else if (x.key.startsWith("auto_pp:")) S.states[x.key.slice(8)] = parseJson(x.value, {});
     // v168: анонс, який бот уже опублікував текстом («Зберегти для бота»).
     else if (x.key.startsWith("auto_post:")) S.textPosts[x.key.slice(10)] = parseJson(x.value, {});
@@ -1200,6 +1228,8 @@ export function ppItems(list, taken, S, nowB, cfg) {
     // a6: копія затвердженого в чаті організатора з ботом — стан для застосунку.
     it.manual = Boolean(cfg.ppManual);
     it.copy = ppCopyState(it, S.copies && S.copies[key], cfg);
+    it.review = ppReviewState(it, S.reviews && S.reviews[key], cfg);   // a10
+    it.reviewOn = Boolean(cfg.ppReview);
     out.push(it);
   };
   for (const { id, tr } of list) {
@@ -1250,8 +1280,18 @@ export function ppView(it) {
     choice: st.choice || null, approve: st.approve || null, rework: st.rework || null, edit: st.edit || null,
     inputs: st.inputs || null, list: st.list || null, pub: st.pub || null, fail: st.fail || null, skip: Boolean(st.skip),
     trips: it.trips || null, holidays: it.holidays || null,
-    copy: it.copy || null, manual: Boolean(it.manual),
+    copy: it.copy || null, manual: Boolean(it.manual), review: it.review || null, reviewOn: Boolean(it.reviewOn),
   };
+}
+// a10: чи цей пост (його остання версія) уже в Telegram на перевірці — для застосунку.
+function ppReviewState(it, rec, cfg) {
+  if (!cfg.ppReview || !it.latest) return null;
+  const kind = it.status === "need_approval" && it.latest.stage === "post" ? "post" : it.status === "need_choice" && it.latest.stage === "options" ? "choice" : "";
+  if (!kind) return null;
+  if (!rec || Number(rec.v) !== it.latest.v || rec.kind !== kind) return { state: kind === "post" && !it.imageReady ? "" : "wait", kind };
+  if (rec.fail) return { state: (rec.n || 0) >= PP_RV_TRIES ? "failed" : "retry", kind, why: rec.fail, at: rec.at || "" };
+  if (rec.head && !rec.closed) return { state: "sent", kind, at: rec.at || "" };
+  return null;
 }
 // ── Копія затвердженого поста організаторові (a6) ───────────────────
 // «Заплановані повідомлення» Telegram боти ставити не можуть — тому щойно
@@ -1479,13 +1519,15 @@ const PP_HEAD_V = 2;
 const ppCopyHeadKb = (key) => ({ inline_keyboard: [[{ text: "✏️ Змінити текст", callback_data: `ppe:${ppHash(key)}` }], [{ text: "📱 «Готові пости» в застосунку", url: appUrl(PP_URL) }]] });
 // a9: «Публікую сам» — готовий пост і як його переслати.
 const ppTopicName = (it) => (it.kind === "kalendar" ? "Календар/розклад" : "Анонси/звіти/інфо");
-const ppManualHead = (it, long) => {
-  const when = it.kind === "kalendar" ? "одразу" : ppAtLow(it.publishAt);
-  return `📮 ${it.label} · ${it.title} — готовий. Запланувати: ${when}, гілка «${ppTopicName(it)}».\n\n`
+const ppManualHead = (it, long, nowB = null) => {
+  // a10: час виходу вже минув (звіт затвердили після 21:00) — не «запланувати», а надіслати одразу.
+  const past = it.kind !== "kalendar" && Boolean(nowB) && atCmp({ date: nowB.date, min: nowB.min }, it.publishAt) >= 0;
+  const when = it.kind === "kalendar" || past ? "одразу" : ppAtLow(it.publishAt);
+  return `📮 ${it.label} · ${it.title} — готовий. ${past ? "Час виходу вже настав — надішліть одразу" : `Запланувати: ${when}`}, гілка «${ppTopicName(it)}».\n\n`
     + `Перешліть — і пост буде вашим повідомленням, його можна буде змінювати:\n`
     + `1. ${long ? "Виділіть обидва повідомлення нижче (фото й текст)" : "Утримайте пост нижче"} → «Переслати» → Tropa Club → «${ppTopicName(it)}».\n`
     + `2. Торкніться пересланого над полем вводу → «Сховати ім'я відправника».\n`
-    + `3. ${it.kind === "kalendar" ? "Надішліть — бот сам закріпить його." : `Утримайте кнопку надсилання → «Запланувати повідомлення» → ${when}.`}`;
+    + `3. ${it.kind === "kalendar" ? "Надішліть — бот сам закріпить його." : past ? "Надішліть." : `Утримайте кнопку надсилання → «Запланувати повідомлення» → ${when}.`}`;
 };
 const ppManualHeadKb = () => ({ inline_keyboard: [[{ text: "📱 «Готові пости» в застосунку", url: appUrl(PP_URL) }]] });
 const ppManualDone = (it, st) => `✅ ${it.label} · ${it.title} — вийшов у групі ${ppAtLow(berlinParts(new Date(st.pub.at)))}.\n\nЦе ваше повідомлення: змінюйте його в Telegram як завжди (утримати → «Змінити»).`;
@@ -1515,7 +1557,10 @@ async function ppDropCopy(T, cp) {
   // Старші за 48 годин Telegram видаляти не дає — тоді хоч позначаємо.
   if (!all && Number(cp.head) > 0) await tgCall(T.bot, "editMessageText", { chat_id: cp.chat, message_id: Number(cp.head), text: "♻️ Ця копія вже неактуальна.", link_preview_options: NO_PREVIEW }, 8000);
 }
-async function ppSendCopy(T, chat, it, tr, nowB, manual = false) {
+async function ppSendCopy(T, chat, it, tr, nowB, manual = false, kind = "") {
+  const review = kind === "review";   // a10: на перевірку
+  // a10: уночі (22:00–08:00) пост на перевірку приходить без звуку — уранці він уже чекає.
+  const hush = review && ppHush(nowB) ? { disable_notification: true } : {};
   const d = it.latest;
   let file;
   try { file = await bridgeCall("posts_file", { name: d.image.file }, 25000); }
@@ -1527,14 +1572,14 @@ async function ppSendCopy(T, chat, it, tr, nowB, manual = false) {
   const md = withLine(ppTextOf(it), line);
   const html = mdToHtml(md), plain = mdPlain(md);
   const kb = manual ? null : ppButtons(it, tr, nowB);
-  const head = await tgCall(T.bot, "sendMessage", { chat_id: chat, link_preview_options: NO_PREVIEW,
-    ...(manual ? { text: ppManualHead(it, plain.length > PP_CAPTION), reply_markup: ppManualHeadKb() } : { text: ppCopyHead(it), reply_markup: ppCopyHeadKb(it.key) }) }, 10000);
+  const head = await tgCall(T.bot, "sendMessage", { chat_id: chat, link_preview_options: NO_PREVIEW, ...hush,
+    ...(review ? { text: ppRvHead(it, nowB), reply_markup: ppRvKb(it.key, d.v) } : manual ? { text: ppManualHead(it, plain.length > PP_CAPTION, nowB), reply_markup: ppManualHeadKb() } : { text: ppCopyHead(it), reply_markup: ppCopyHeadKb(it.key) }) }, 10000);
   if (!(head && head.ok)) return { ok: false, why: ppDmWhy(head) };
   const headId = head.result.message_id;
   const drop = async (ids) => { for (const id of ids) await tgCall(T.bot, "deleteMessage", { chat_id: chat, message_id: id }, 8000); };
   const photo = { field: "photo", buf, mime: String(file.mime || "image/jpeg"), name: d.image.file };
   let long = plain.length > PP_CAPTION;
-  const send1 = (asHtml) => tgUpload(T.bot, "sendPhoto", { chat_id: chat, ...(long ? {} : { caption: asHtml ? html : plain, parse_mode: asHtml ? "HTML" : "", ...(kb ? { reply_markup: kb } : {}) }) }, photo);
+  const send1 = (asHtml) => tgUpload(T.bot, "sendPhoto", { chat_id: chat, ...hush, ...(long ? {} : { caption: asHtml ? html : plain, parse_mode: asHtml ? "HTML" : "", ...(kb ? { reply_markup: kb } : {}) }) }, photo);
   let r1 = await send1(Boolean(html));
   if (!(r1 && r1.ok) && !long && html && parseErr(r1)) r1 = await send1(false);
   if (!(r1 && r1.ok) && !long && /caption is too long|MEDIA_CAPTION_TOO_LONG/i.test(String((r1 && r1.description) || ""))) { long = true; r1 = await send1(false); }
@@ -1542,7 +1587,7 @@ async function ppSendCopy(T, chat, it, tr, nowB, manual = false) {
   const msg = r1.result.message_id;
   let msg2 = 0;
   if (long) {
-    const send2 = (asHtml) => tgCall(T.bot, "sendMessage", { chat_id: chat, text: asHtml ? html : plain, ...(asHtml ? { parse_mode: "HTML" } : {}), link_preview_options: NO_PREVIEW, ...(kb ? { reply_markup: kb } : {}) }, 12000);
+    const send2 = (asHtml) => tgCall(T.bot, "sendMessage", { chat_id: chat, ...hush, text: asHtml ? html : plain, ...(asHtml ? { parse_mode: "HTML" } : {}), link_preview_options: NO_PREVIEW, ...(kb ? { reply_markup: kb } : {}) }, 12000);
     let r2 = await send2(Boolean(html));
     if (!(r2 && r2.ok) && html && parseErr(r2)) r2 = await send2(false);
     if (!(r2 && r2.ok)) { await drop([msg, headId]); return { ok: false, why: ppDmWhy(r2) }; }
@@ -1587,7 +1632,7 @@ async function ppCopies(E, T, cfg, items, byId, nowB, S, late) {
         if (r.ok) {
           const long = Number(cp.msg2) > 0;
           await tgCall(T.bot, "editMessageText", { chat_id: cp.chat, message_id: Number(cp.head), link_preview_options: NO_PREVIEW,
-            ...(manual ? { text: ppManualHead(it, long), reply_markup: ppManualHeadKb() } : { text: ppCopyHead(it), reply_markup: ppCopyHeadKb(it.key) }) }, 8000);
+            ...(manual ? { text: ppManualHead(it, long, nowB), reply_markup: ppManualHeadKb() } : { text: ppCopyHead(it), reply_markup: ppCopyHeadKb(it.key) }) }, 8000);
           put(it.key, { ...cp, sig, hv: PP_HEAD_V, at: nowIso() });
           done.push(`${it.key}: оновив`);
           continue;
@@ -1633,6 +1678,168 @@ async function ppCopies(E, T, cfg, items, byId, nowB, S, late) {
   }
   if (dirty) { S.copies = copies; await putKV(E, "auto_ppk", copies); }
   return done.length ? `копії організаторові: ${done.join("; ")}` : "";
+}
+
+// ── На перевірку — одразу в Telegram (a10) ──────────────────────────
+// Андрій (27.12): «ти маєш готувати [звіт] протягом максимум 1 години і
+// одразу після цього кидати мені на перевірку». Щойно в теці з'являється
+// нова версія — готовий пост (картинка й текст) чи варіанти картинок, —
+// годинник (за ≤5 хв) надсилає її власникові групи в чат з ботом, о будь-якій
+// порі (сповіщення Telegram організатор налаштовує сам). Під готовим постом —
+// «✅ Затвердити», «✏️ Змінити текст», «🔁 Переробити» і «Готові пости» в
+// застосунку. Затвердив тут — далі все, як із застосунку (у «Публікую сам»
+// одразу приходить готовий пост для пересилання). Нова версія, затвердження
+// чи переробка — над старою перевіркою пишемо, що з нею сталося, а сам пост
+// прибираємо (щоб не переслати в групу не той). Стан — tg_settings «auto_pprv».
+const PP_RV_TRIES = 3;
+const ppHush = (nowB) => nowB.min >= PP_QUIET_FROM || nowB.min < PP_QUIET_TO;
+const PP_APP_KB = () => ({ inline_keyboard: [[{ text: "📱 «Готові пости» в застосунку", url: appUrl(PP_URL) }]] });
+const ppRvHead = (it, nowB) => {
+  // Час виходу вже минув (звіт увечері після поїздки) — «одразу після затвердження».
+  const past = Boolean(nowB) && atCmp({ date: nowB.date, min: nowB.min }, it.publishAt) >= 0;
+  const when = it.kind === "kalendar" || past ? "одразу після затвердження" : ppAtLow(it.publishAt);
+  return `🆕 ${it.label} · ${it.title} — готовий, перевірте.\n\nВихід: ${when}, гілка «${ppTopicName(it)}». Нижче — пост так, як він вийде. Затвердіть його, змініть текст або попросіть переробити.`;
+};
+const ppRvKb = (key, v) => ({ inline_keyboard: [
+  [{ text: "✅ Затвердити", callback_data: `ppa:${ppHash(key)}:${v}` }],
+  [{ text: "✏️ Змінити текст", callback_data: `ppe:${ppHash(key)}` }, { text: "🔁 Переробити", callback_data: `ppr:${ppHash(key)}:${v}` }],
+  [{ text: "📱 «Готові пости» в застосунку", url: appUrl(PP_URL) }],
+] });
+const ppRvChoice = (it) => `🖼 ${it.label} · ${it.title} — варіанти картинок готові.\n\nОберіть картинку в застосунку («Готові пости») — після цього Claude складе пост, і я надішлю його вам сюди на перевірку.`;
+const ppRvChoiceKb = () => ({ inline_keyboard: [[{ text: "📱 Обрати в застосунку", url: appUrl(PP_URL) }]] });
+const ppRvClosed = (it, cur, cfg) => {
+  const st = it.st || {};
+  const name = `${it.label} · ${it.title}`;
+  if (cur.kind === "choice") return st.choice && Number(st.choice.v) === cur.v ? `✅ ${name} — картинку обрано, Claude складає пост.` : `♻️ ${name} — ці варіанти вже неактуальні.`;
+  if (st.approve && Number(st.approve.v) === cur.v) {
+    return `✅ ${name} — затверджено.${cfg.ppManual ? " Готовий пост для пересилання — окремим повідомленням нижче." : ` Бот опублікує його ${it.kind === "kalendar" || it.due ? "одразу" : ppAtLow(it.publishAt)}.${ppWantsCopy(it, cfg) ? " Копія для вас — окремим повідомленням нижче." : ""}`}`;
+  }
+  if (st.pub && st.pub.at) return `✅ ${name} — уже в групі.`;
+  if (st.rework && Number(st.rework.v) === cur.v) return `🔁 ${name} — передано Claude на переробку. Нову версію надішлю сюди, щойно буде готова (до години).`;
+  return `♻️ ${name} — ця версія вже неактуальна.`;
+};
+async function ppReview(E, T, cfg, items, byId, nowB, S, late) {
+  if (!cfg.ppReview) return "";
+  const rv = { ...(await getKV(E, "auto_pprv", {}).catch(() => ({}))) };
+  let dirty = false;
+  const done = [];
+  const put = (k, val) => { rv[k] = val; dirty = true; };
+  const manual = ppMode(cfg) === "manual";
+  for (const it of items) {
+    if (late()) break;
+    const v = it.latest ? it.latest.v : 0;
+    const wantPost = it.status === "need_approval" && Boolean(it.latest) && it.latest.stage === "post";
+    const wantChoice = it.status === "need_choice" && Boolean(it.latest) && it.latest.stage === "options";
+    const kind = wantPost ? "post" : wantChoice ? "choice" : "";
+    const cur = rv[it.key] || null;
+    // Надіслане раніше вже не на часі (затвердили, переробка, нова версія) — так і пишемо.
+    if (cur && cur.head && !cur.closed && !(cur.v === v && cur.kind === kind)) {
+      for (const id of [cur.msg, cur.msg2].filter((x) => Number(x) > 0)) await tgCall(T.bot, "deleteMessage", { chat_id: cur.chat, message_id: Number(id) }, 8000).catch(() => null);
+      await tgCall(T.bot, "editMessageText", { chat_id: cur.chat, message_id: Number(cur.head), text: ppRvClosed(it, cur, cfg), link_preview_options: NO_PREVIEW, reply_markup: PP_APP_KB() }, 8000).catch(() => null);
+      put(it.key, { ...cur, closed: true, at: nowIso() });
+      done.push(`${it.key}: v${cur.v} закрито`);
+    }
+    if (!kind) continue;
+    if (wantPost && !it.imageReady) continue;               // картинку ще не завантажено на Диск — наступного разу
+    const prev = rv[it.key] || null;
+    const same = prev && prev.v === v && prev.kind === kind;
+    if (same && prev.head && !prev.closed && !prev.fail) continue;   // уже на перевірці
+    if (same && prev.fail && (prev.n || 0) >= PP_RV_TRIES && Date.now() - Date.parse(prev.at || 0) < PP_COPY_RETRY_H * 3600000) continue;
+    const tries = (same && prev.fail ? prev.n || 0 : 0) + 1;
+    const org = await ppOrgUid(E, T, S);
+    if (!org.uid) { put(it.key, { v, kind, fail: org.why || "не знайшов власника групи", n: org.net ? tries : PP_RV_TRIES, at: nowIso() }); done.push(`${it.key}: ${org.why}`); continue; }
+    if (wantChoice) {
+      const j = await tgCall(T.bot, "sendMessage", { chat_id: org.uid, text: ppRvChoice(it), link_preview_options: NO_PREVIEW, reply_markup: ppRvChoiceKb(), ...(ppHush(nowB) ? { disable_notification: true } : {}) }, 10000);
+      if (j && j.ok) { put(it.key, { v, kind, chat: org.uid, head: j.result.message_id, at: nowIso() }); done.push(`${it.key}: варіанти — повідомив`); }
+      else { put(it.key, { v, kind, fail: ppDmWhy(j), n: tries, at: nowIso() }); done.push(`${it.key}: ${ppDmWhy(j)}`); }
+      continue;
+    }
+    const r = await ppSendCopy(T, org.uid, it, it.trip ? byId[it.trip] : null, nowB, manual, "review");
+    if (r.ok) { put(it.key, { v, kind, chat: org.uid, head: r.head, msg: r.msg, msg2: r.msg2 || 0, line: r.line || "", uids: r.uids || [], at: nowIso() }); done.push(`${it.key}: v${v} — на перевірку`); }
+    else { put(it.key, { v, kind, fail: r.why, n: tries, at: nowIso() }); done.push(`${it.key}: ${r.why}`); }
+  }
+  if (dirty) await putKV(E, "auto_pprv", rv).catch(() => {});
+  return done.length ? `на перевірку: ${done.join("; ")}` : "";
+}
+// Одразу після рішення в Telegram — закрити перевірку й (у «Публікую сам»)
+// надіслати готовий пост для пересилання, не чекаючи годинника.
+async function ppRvAfter(E, T, key) {
+  const au = await loadAuto(E, false);
+  const nowB = berlinParts();
+  const { list, S, items } = await ppNow(E, au.cfg, nowB, false);
+  const it = items.find((x) => x.key === key);
+  if (it) {
+    const byId = Object.fromEntries(list.map((x) => [x.id, x.tr]));
+    await ppReview(E, T, au.cfg, [it], byId, nowB, S, () => false).catch(() => {});
+    await ppCopies(E, T, au.cfg, [it], byId, nowB, S, () => false).catch(() => {});
+  }
+  await ppAfterChange(E, au.cfg, nowB);
+}
+
+// ── Гілки лише для читання (a10) ─────────────────────────────────────
+// Андрій (27.12): «бот має обмежувати або видаляти будь-які повідомлення,
+// які учасники надсилають у гілки «Анонси/звіти/інфо» та «Календар/розклад»,
+// тому що ці гілки тільки для читання». Бот одразу видаляє там повідомлення
+// учасників і раз на 12 годин пише людині в особисті, куди писати (якщо вона
+// колись відкривала бота). Не чіпає: власника й адміністраторів, повідомлення
+// від імені групи, автоматичні пересилання з каналу, ботів і службові
+// повідомлення. Саму людину не обмежує: обмеження в Telegram діють на всю
+// групу, а не на одну гілку. Потрібне право бота «Видаляти повідомлення».
+// Лічильник і остання помилка — tg_settings «auto_ro».
+let RO_ADM = { at: 0, ids: null };
+const RO_ADM_MIN = 10;          // список адміністраторів пам'ятаємо 10 хв
+const RO_DM_H = 12;             // пояснення одній людині — не частіше ніж раз на 12 год
+const RO_DM_KEEP = 200;
+const RO_CONTENT = ["text", "photo", "video", "animation", "document", "audio", "voice", "video_note", "sticker", "poll", "contact", "location", "venue", "dice", "story", "game", "paid_media", "checklist"];
+async function roAdmins(T) {
+  if (RO_ADM.ids && Date.now() - RO_ADM.at < RO_ADM_MIN * 60000) return RO_ADM.ids;
+  const j = await tgCall(T.bot, "getChatAdministrators", { chat_id: T.group }, 8000);
+  if (!(j && j.ok && Array.isArray(j.result))) return null;   // не знаємо, хто адміністратор, — нічого не видаляємо
+  RO_ADM = { at: Date.now(), ids: new Set(j.result.map((x) => Number(x && x.user && x.user.id)).filter(Boolean)) };
+  return RO_ADM.ids;
+}
+export function roReset() { RO_ADM = { at: 0, ids: null }; }
+const roTopicName = (cfg, thread) => (thread === Number(cfg.schedTopic) ? "Календар/розклад" : "Анонси/звіти/інфо");
+export async function roGuard(E, T, msg, edited = false) {
+  if (!msg || !msg.chat || !sameChat(T.group, msg.chat)) return false;
+  const c = await ppGroupCtx(E);
+  if (!c.cfg || !c.cfg.roOn) return false;
+  const thread = Number(msg.message_thread_id) || 0;
+  if (!thread || !c.topics.includes(thread)) return false;
+  if (msg.sender_chat && Number(msg.sender_chat.id) === Number(msg.chat.id)) return false;   // адміністратор від імені групи
+  if (msg.is_automatic_forward) return false;                                                // з прив'язаного каналу
+  const asChannel = Boolean(msg.sender_chat);                                               // учасник пише від імені свого каналу
+  const from = msg.from || {};
+  if (!asChannel && from.is_bot) return false;                                               // боти, зокрема наш
+  if (!RO_CONTENT.some((k) => msg[k] != null)) return false;                                // службові повідомлення не чіпаємо
+  const uid = Number(from.id) || 0;
+  if (!asChannel) {
+    if (!uid || (c.org && uid === c.org)) return false;
+    const adm = await roAdmins(T);
+    if (!adm || adm.has(uid)) return false;
+  }
+  const d = await tgCall(T.bot, "deleteMessage", { chat_id: msg.chat.id, message_id: Number(msg.message_id) }, 8000);
+  const ro = await getKV(E, "auto_ro", {}).catch(() => ({}));
+  const at = nowIso();
+  if (!(d && d.ok)) {
+    const desc = String((d && d.description) || "");
+    if (/message to delete not found/i.test(desc)) return false;                            // уже прибрали
+    const why = /can't be deleted|not enough rights|CHAT_ADMIN_REQUIRED|administrator rights|have no rights/i.test(desc)
+      ? "бот не може видаляти повідомлення — дайте йому право «Видаляти повідомлення»" : tgWhy(d);
+    await putKV(E, "auto_ro", { ...ro, err: { at, why } }).catch(() => {});
+    return false;
+  }
+  const dm = { ...(ro.dm || {}) };
+  let told = false;
+  if (!asChannel && !edited && !(dm[uid] && Date.now() - Date.parse(dm[uid]) < RO_DM_H * 3600000)) {
+    const j = await tgCall(T.bot, "sendMessage", { chat_id: uid, link_preview_options: NO_PREVIEW,
+      text: `Ваше повідомлення в гілці «${roTopicName(c.cfg, thread)}» групи Tropa Club прибрано: ця гілка лише для читання — там тільки анонси, звіти й розклад від організатора.\n\nЗапитання й коментарі пишіть, будь ласка, в інші гілки групи або організатору в особисті.` }, 8000);
+    told = Boolean(j && j.ok);
+    dm[uid] = at;
+  }
+  const keep = Object.entries(dm).sort((a, b) => (String(a[1]) < String(b[1]) ? 1 : -1)).slice(0, RO_DM_KEEP);
+  await putKV(E, "auto_ro", { n: (Number(ro.n) || 0) + 1, last: { at, thread, told }, dm: Object.fromEntries(keep) }).catch(() => {});
+  return true;
 }
 
 // ── Зміна тексту поста — з застосунку чи з Telegram (a6/a7) ──────────
@@ -1744,17 +1951,53 @@ async function getKV(E, key, d) {
 }
 const PP_ASK_KEEP = 20, PP_ASK_MIN = 30;   // пам'ятаємо 20 останніх; без «Відповісти» — 30 хв
 const ppHash = (key) => hashOf(`pp|${key}`);
-// Кнопка «✏️ Змінити текст» під копією (callback «ppe:<відбиток ключа>»).
+async function ppRememberAsk(E, mid, rec) {
+  const asks = await getKV(E, "auto_ppask", {}).catch(() => ({}));
+  asks[String(mid)] = { ...rec, at: nowIso() };
+  const keep = Object.entries(asks).sort((a, b) => (String(a[1].at) < String(b[1].at) ? 1 : -1)).slice(0, PP_ASK_KEEP);
+  await putKV(E, "auto_ppask", Object.fromEntries(keep)).catch(() => {});
+}
+// Кнопки під копією чи постом на перевірці: «✏️ Змінити текст» (ppe:<відбиток
+// ключа>), a10 — «✅ Затвердити» (ppa:<відбиток>:<версія>) і «🔁 Переробити» (ppr:…).
 export async function ppTgButton(E, T, cq) {
   const uid = Number(cq && cq.from && cq.from.id);
   const answer = (t, alert = false) => tgCall(T.bot, "answerCallbackQuery", { callback_query_id: cq.id, ...(t ? { text: t, show_alert: alert } : {}) }, 4000).catch(() => null);
-  const m = String((cq && cq.data) || "").match(/^ppe:([a-z0-9]{1,16})$/);
+  const m = String((cq && cq.data) || "").match(/^pp([aer]):([a-z0-9]{1,16})(?::(\d{1,5}))?$/);
   if (!m || !uid) { await answer(); return null; }
+  const op = m[1];
   const S = await ppLoad(E);
   const org = S.meta && S.meta.org;
   if (!org || Number(org.uid) !== uid) { await answer("Ця кнопка — лише для організатора."); return null; }
-  const key = Object.keys(S.copies || {}).find((k) => ppHash(k) === m[1]);
+  // a10: кнопки є й під постом на перевірці — шукаємо серед копій і всіх готових постів.
+  const keys = [...new Set([...Object.keys(S.copies || {}), ...Object.keys((S.cache && S.cache.drafts) || {})])];
+  const key = keys.find((k) => ppHash(k) === m[2]);
   const latest = key ? ((S.cache.drafts && S.cache.drafts[key]) || [])[0] : null;
+  if (op === "a" || op === "r") {
+    if (!key || !latest) { await answer("Цього поста вже немає серед готових — відкрийте «Готові пости» в застосунку.", true); return null; }
+    if (Number(m[3]) !== latest.v) { await answer("Уже є новіша версія — вона окремим повідомленням. Перевірте її.", true); return null; }
+    const st0 = { ...(S.states[key] || {}) };
+    if (st0.pub && st0.pub.at && !st0.pub.unknown) { await answer("Цей пост уже в групі.", true); return null; }
+    if (op === "a") {
+      if (latest.stage !== "post") { await answer("Це ще варіанти картинок — оберіть картинку в застосунку.", true); return null; }
+      if (st0.approve && Number(st0.approve.v) === latest.v) { await answer("Уже затверджено."); return null; }
+      st0.approve = { v: latest.v, at: nowIso(), by: "tg" };
+      delete st0.rework; delete st0.fail;
+      await ppSave(E, key, st0);
+      await answer("✅ Затверджено");
+      await ppRvAfter(E, T, key).catch(() => {});
+      return null;
+    }
+    // «🔁 Переробити» — що саме змінити, людина пише відповіддю.
+    await answer();
+    const k0 = key.split("-")[0];
+    const tr0 = k0 !== "kalendar" ? await loadTrip(E, key.slice(k0.length + 1)).catch(() => null) : null;
+    const chat0 = cq.message && cq.message.chat ? cq.message.chat.id : uid;
+    const j0 = await tgCall(T.bot, "sendMessage", { chat_id: chat0, link_preview_options: NO_PREVIEW,
+      text: `🔁 ${PP_LABEL[k0] || "Пост"}${tr0 ? ` · ${titleOf(tr0)}` : ""} — що змінити? Напишіть відповіддю на це повідомлення: картинку, текст, тон — як вам потрібно. Claude переробить, і нова версія прийде сюди до години.`,
+      reply_markup: { force_reply: true, input_field_placeholder: "Що змінити" } }, 8000);
+    if (j0 && j0.ok && j0.result) await ppRememberAsk(E, j0.result.message_id, { key, op: "rework", v: latest.v });
+    return null;
+  }
   if (!key || !latest || latest.stage !== "post") { await answer("Цього поста вже немає серед готових — відкрийте «Готові пости» в застосунку.", true); return null; }
   const st = S.states[key] || {};
   const pubOk = Boolean(st.pub && st.pub.at && !st.pub.unknown && Number(st.pub.msg) > 0 && Number(st.pub.v) === latest.v);
@@ -1769,12 +2012,7 @@ export async function ppTgButton(E, T, cq) {
     text: `✏️ ${PP_LABEL[kind] || "Пост"}${tr ? ` · ${titleOf(tr)}` : ""} — нижче теперішній текст${pubOk ? " (такий, як зараз у групі)" : ""}.\n\n1. Утримайте його → «Копіювати».\n2. Вставте в поле повідомлення (відповідь уже відкрита) і виправте. Жирний, курсив і посилання зберігаються.\n3. Надішліть — бот замінить текст ${pubOk ? "у пості в групі" : "у пості, який вийде"}.` }, 8000);
   const j = await tgCall(T.bot, "sendMessage", { chat_id: chat, text: html || plain, ...(html ? { parse_mode: "HTML" } : {}), link_preview_options: NO_PREVIEW,
     reply_markup: { force_reply: true, input_field_placeholder: "Виправлений текст поста" } }, 10000);
-  if (j && j.ok && j.result) {
-    const asks = await getKV(E, "auto_ppask", {}).catch(() => ({}));
-    asks[String(j.result.message_id)] = { key, at: nowIso() };
-    const keep = Object.entries(asks).sort((a, b) => (String(a[1].at) < String(b[1].at) ? 1 : -1)).slice(0, PP_ASK_KEEP);
-    await putKV(E, "auto_ppask", Object.fromEntries(keep)).catch(() => {});
-  }
+  if (j && j.ok && j.result) await ppRememberAsk(E, j.result.message_id, { key });
   return null;
 }
 // Повідомлення організатора в чаті з ботом: відповідь на копію поста чи на
@@ -1789,25 +2027,49 @@ export async function ppTgMessage(E, T, msg) {
   if (!org || Number(org.uid) !== uid) return null;
   const asks = await getKV(E, "auto_ppask", {}).catch(() => ({}));
   const rid = msg.reply_to_message ? Number(msg.reply_to_message.message_id) : 0;
-  let key = "";
+  let key = "", ask = null;
   if (rid) {
-    if (asks[String(rid)] && asks[String(rid)].key) key = asks[String(rid)].key;
+    if (asks[String(rid)] && asks[String(rid)].key) { ask = asks[String(rid)]; key = ask.key; }
     else {
       for (const [k, cp] of Object.entries(S.copies || {})) {
         if (cp && Number(cp.chat) === uid && [cp.head, cp.msg, cp.msg2].some((x) => Number(x) > 0 && Number(x) === rid)) { key = k; break; }
       }
+      // a10: відповідь на пост на перевірці — теж новий текст.
+      if (!key) {
+        const rv = await getKV(E, "auto_pprv", {}).catch(() => ({}));
+        for (const [k, x] of Object.entries(rv || {})) {
+          if (x && !x.closed && Number(x.chat) === uid && [x.head, x.msg, x.msg2].some((y) => Number(y) > 0 && Number(y) === rid)) { key = k; break; }
+        }
+      }
     }
     if (!key) return null;
   } else {
-    // Без «Відповісти» — лише одразу після «✏️ Змінити текст».
+    // Без «Відповісти» — лише одразу після «✏️ Змінити текст» чи «🔁 Переробити».
     const last = Object.values(asks).filter((a) => a && a.key && Date.now() - Date.parse(a.at || 0) < PP_ASK_MIN * 60000)
       .sort((a, b) => (String(a.at) < String(b.at) ? 1 : -1))[0];
     if (!last) return null;
-    key = last.key;
+    ask = last; key = last.key;
   }
   if (!PP_KEY_RE.test(key)) return null;
   const answer = (t, kb) => ({ method: "sendMessage", chat_id: msg.chat.id, text: t, link_preview_options: NO_PREVIEW,
     reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }, ...(kb ? { reply_markup: kb } : {}) });
+  // a10: «🔁 Переробити» — у відповіді те, що змінити.
+  if (ask && ask.op === "rework") {
+    if (msg.text == null) return answer("Напишіть, будь ласка, текстом, що змінити.");
+    const comment = clean(msg.text, 1500);
+    if (!comment) return answer("Порожньо — нічого не передав.");
+    const S2 = await ppLoad(E);
+    const latest = ((S2.cache.drafts && S2.cache.drafts[key]) || [])[0] || null;
+    if (!latest || latest.v !== Number(ask.v)) return answer("Уже є новіша версія — перевірте її (вона окремим повідомленням).");
+    const st = { ...(S2.states[key] || {}) };
+    if (st.pub && st.pub.at && !st.pub.unknown) return answer("Цей пост уже в групі — переробляти пізно.");
+    st.rework = { v: latest.v, comment, at: nowIso(), by: "tg" };
+    delete st.approve;
+    if (latest.stage === "options") delete st.choice;
+    await ppSave(E, key, st);
+    await ppRvAfter(E, T, key).catch(() => {});
+    return answer("🔁 Передав Claude. Нова версія прийде сюди, щойно буде готова (до години).");
+  }
   if (msg.text == null) return answer("Надішліть, будь ласка, новий текст поста текстовим повідомленням.");
   const md = tgToMd(msg.text, msg.entities);
   if (!md) return answer("Текст порожній — нічого не змінив.");
@@ -1833,7 +2095,17 @@ export async function ppTgMessage(E, T, msg) {
       const link = r.st && r.st.pub && r.st.pub.link;
       return answer(`✅ Пост у групі змінено.${r.note ? ` (${r.note})` : ""}${warn}`, link ? { inline_keyboard: [[{ text: "Відкрити в групі", url: link }]] } : null);
     }
-    if (it && it.status === "need_approval") return answer(`✅ Текст збережено. Пост ще не затверджено — затвердьте його в застосунку («Готові пости»).${warn}`);
+    if (it && it.status === "need_approval") {
+      // a10: пост на перевірці — оновлюємо й його.
+      const rv = await getKV(E, "auto_pprv", {}).catch(() => ({}));
+      const rec = rv && rv[key];
+      if (rec && !rec.closed && rec.kind === "post" && Number(rec.v) === it.latest.v && Number(rec.msg) > 0) {
+        const rkb = au.cfg.ppManual ? null : ppButtons(it, it.trip ? byId[it.trip] : null, nowB);   // кнопки — як вийде
+        await ppRetext(T, rec.chat, rec, withLine(r.after, rec.line || ""), rkb).catch(() => null);
+        return answer(`✅ Текст збережено — пост на перевірці оновлено. Затвердьте його кнопкою «✅ Затвердити» над постом.${warn}`);
+      }
+      return answer(`✅ Текст збережено. Пост ще не затверджено — затвердьте його в застосунку («Готові пости»).${warn}`);
+    }
   } catch { /* копію оновить годинник */ }
   return answer(r.group ? `✅ Пост у групі змінено.${warn}` : `✅ Текст збережено.${warn}`);
 }
@@ -1885,7 +2157,7 @@ export async function ppTgGroup(E, T, msg, edited = false) {
       if (isMain && Number(pub.msg2) > 0) return null;         // довгий пост: текст — у другому повідомленні
       const raw = msg.caption != null ? tgToMd(msg.caption, msg.caption_entities) : msg.text != null ? tgToMd(msg.text, msg.entities) : null;
       if (raw == null) return null;
-      await ppSave(E, key, { ...st0, pub: { ...pub, curText: ppStripLine(raw, (copies[key] || {}).line), editedAt: nowIso() } });
+      await ppSave(E, key, { ...st0, pub: { ...pub, curText: ppStripLine(raw, (copies[key] || (S.reviews || {})[key] || {}).line), editedAt: nowIso() } });
       ppAfterChange(E, c.cfg, nowB).catch(() => {});
       return null;
     }
@@ -1893,9 +2165,16 @@ export async function ppTgGroup(E, T, msg, edited = false) {
   }
   if (hasPhoto) {
     const uids = msg.photo.map((x) => String(x.file_unique_id || "")).filter(Boolean);
-    const key = Object.keys(copies).find((k) => { const cp = copies[k]; return cp && !cp.gone && Array.isArray(cp.uids) && cp.uids.some((u) => uids.includes(u)); });
+    let key = Object.keys(copies).find((k) => { const cp = copies[k]; return cp && !cp.gone && Array.isArray(cp.uids) && cp.uids.some((u) => uids.includes(u)); }) || "";
+    let cp = key ? copies[key] : null;
+    // a10: переслали пост просто з перевірки, не натиснувши «Затвердити», — теж упізнаємо.
+    const rvs = S.reviews || {};
+    let fromReview = false;
+    if (!key) {
+      key = Object.keys(rvs).find((k) => { const x = rvs[k]; return x && x.kind === "post" && Array.isArray(x.uids) && x.uids.some((u) => uids.includes(u)); }) || "";
+      if (key) { cp = rvs[key]; fromReview = true; }
+    }
     if (!key) return null;
-    const cp = copies[key];
     const st = { ...(S.states[key] || {}) };
     if (st.pub && st.pub.at && !st.pub.unknown && (Number(st.pub.msg) === Number(msg.message_id) || !st.pub.manual)) return null;
     const latest = ((S.cache.drafts && S.cache.drafts[key]) || [])[0] || null;
@@ -1904,6 +2183,7 @@ export async function ppTgGroup(E, T, msg, edited = false) {
     const fwd = Boolean(msg.forward_origin || msg.forward_from || msg.forward_from_chat || msg.forward_sender_name || msg.forward_date);
     st.pub = { at: nowIso(), v, msg: Number(msg.message_id), msg2: 0, thread, link: msgLink(T, thread, msg.message_id), manual: true, by: "you", fwd, ...(cap ? { curText: cap } : {}) };
     delete st.fail;
+    if (fromReview) { if (!(st.approve && Number(st.approve.v) === v)) st.approve = { v, at: nowIso(), by: "forward" }; delete st.rework; }
     S.states[key] = st;
     await ppSave(E, key, st);
     if (!cap) await putKV(E, "auto_ppwait", { key, thread, until: Date.now() + 3 * 60000 }).catch(() => {});
@@ -1923,7 +2203,8 @@ export async function ppTgGroup(E, T, msg, edited = false) {
           text: `⚠️ ${nm.label} · ${nm.title}: пост у групі з підписом «Переслано від…» — таке повідомлення Telegram не дасть змінити. Якщо хочете правити його, видаліть пост у групі й перешліть ще раз, увімкнувши «Сховати ім'я відправника».` }, 8000);
       }
     }
-    await putKV(E, "auto_ppk", { ...copies, [key]: { ...cp, done: true, at: nowIso() } }).catch(() => {});
+    if (fromReview) await putKV(E, "auto_pprv", { ...rvs, [key]: { ...cp, closed: true, at: nowIso() } }).catch(() => {});
+    else await putKV(E, "auto_ppk", { ...copies, [key]: { ...cp, done: true, at: nowIso() } }).catch(() => {});
     ppAfterChange(E, c.cfg, nowB).catch(() => {});
     return null;
   }
@@ -1934,7 +2215,7 @@ export async function ppTgGroup(E, T, msg, edited = false) {
     const st0 = S.states[w.key];
     const pub = st0 && st0.pub;
     if (!pub || !pub.manual || Number(pub.msg2) > 0) return null;
-    await ppSave(E, w.key, { ...st0, pub: { ...pub, msg2: Number(msg.message_id), curText: ppStripLine(tgToMd(msg.text, msg.entities), (copies[w.key] || {}).line) } });
+    await ppSave(E, w.key, { ...st0, pub: { ...pub, msg2: Number(msg.message_id), curText: ppStripLine(tgToMd(msg.text, msg.entities), (copies[w.key] || (S.reviews || {})[w.key] || {}).line) } });
     await putKV(E, "auto_ppwait", {}).catch(() => {});
     ppAfterChange(E, c.cfg, nowB).catch(() => {});
   }
@@ -1947,11 +2228,14 @@ async function ppRemind(E, items, nowB, origin, cfg = {}) {
   if (nowB.min >= PP_QUIET_FROM || nowB.min < PP_QUIET_TO) return "нагадування — вранці (з 22:00 до 08:00 не будимо)";
   const now = { date: nowB.date, min: nowB.min };
   const cand = [];
+  // a10: версія вже в Telegram на перевірці — push «нові пости» не дублюємо.
+  const rv = cfg.ppReview ? await getKV(E, "auto_pprv", {}).catch(() => ({})) : {};
+  const inTg = (it, v) => Boolean(rv && rv[it.key] && rv[it.key].head && !rv[it.key].fail && Number(rv[it.key].v) === v);
   for (const it of items) {
     const name = `${it.label} · ${it.title}`;
     const v = it.latest ? it.latest.v : 0;
-    if (it.status === "need_choice") cand.push({ key: `ppnew:${it.key}:v${v}`, line: `оберіть картинку — ${name}` });
-    if (it.status === "need_approval") cand.push({ key: `ppnew:${it.key}:v${v}`, line: `затвердьте — ${name}${it.kind === "kalendar" ? "" : ` (вихід ${ppAtText(it.publishAt)})`}` });
+    if (it.status === "need_choice" && !inTg(it, v)) cand.push({ key: `ppnew:${it.key}:v${v}`, line: `оберіть картинку — ${name}` });
+    if (it.status === "need_approval" && !inTg(it, v)) cand.push({ key: `ppnew:${it.key}:v${v}`, line: `затвердьте — ${name}${it.kind === "kalendar" ? "" : ` (вихід ${ppAtText(it.publishAt)})`}` });
     if ((it.status === "need_choice" || it.status === "need_approval") && it.kind !== "kalendar") {
       const left = atMinutes(now, it.publishAt);
       if (left > 0 && left <= 6 * 60) cand.push({ key: `ppdue:${it.key}`, line: `через ${Math.max(1, Math.round(left / 60))} год має вийти — ${name}` });
@@ -2093,8 +2377,10 @@ export async function ppTick(E, T, cfg, list, taken, nowB, origin, opts = {}) {
   let S;
   try { S = await ppLoad(E); } catch (e) { return [`готові пости: ${missingTable(e) ? "немає таблиці tg_settings" : String(e.message).slice(0, 100)}`]; }
   const hasBridge = Boolean(process.env.DRIVE_BRIDGE_URL && process.env.DRIVE_BRIDGE_SECRET);
-  const stale = !S.cache.at || Date.now() - Date.parse(S.cache.at) > PP_SYNC_MIN * 60000;
   let items = ppItems(list, taken, S, nowB, cfg);
+  // a10: поки пост у черзі Claude, дивимось теку частіше — нова версія швидше йде на перевірку.
+  const waitClaude = items.some((it) => PP_TODO[it.status] === "claude");
+  const stale = !S.cache.at || Date.now() - Date.parse(S.cache.at) > (waitClaude ? PP_SYNC_FAST_MIN : PP_SYNC_MIN) * 60000;
   // Затверджене вже на часі, а картинки ще не бачили на Диску — дивимось теку зараз.
   const needImg = items.some((it) => it.due && !it.imageReady);
   if (hasBridge && (stale || needImg || opts.forceSync) && !late()) {
@@ -2114,6 +2400,11 @@ export async function ppTick(E, T, cfg, list, taken, nowB, origin, opts = {}) {
     notes.push(`${it.key}: ${r.ok ? `опубліковано${r.link ? ` — ${r.link}` : ""}${r.note ? ` (${r.note})` : ""}` : r.busy ? "уже публікується" : `не вийшло — ${r.why}`}`);
   }
   items = ppItems(list, taken, S, nowB, cfg);
+  // a10: нове — одразу організаторові в Telegram на перевірку (до нагадувань: push за тією ж версією вже не дублюємо).
+  if (!late()) {
+    try { const n = await ppReview(E, T, cfg, items, byId, nowB, S, late); if (n) notes.push(n); }
+    catch (e) { notes.push(`на перевірку: ${String(e.message).slice(0, 100)}`); }
+  }
   try { notes.push(await ppRemind(E, items, nowB, origin, cfg)); } catch (e) { notes.push(`нагадування: ${String(e.message).slice(0, 100)}`); }
   // a6: копії затвердженого організаторові в чат з ботом.
   if (!late()) {
@@ -2151,7 +2442,7 @@ async function ppAction(E, T, cfg, body, nowB, origin) {
   const op = String(body.op || "");
   if (op === "pp_list") {
     const { items, S, syncError } = await ppNow(E, cfg, nowB, body.refresh === true);
-    return { status: 200, j: { ok: true, items: items.map(ppView), folder: S.cache.folder, syncAt: S.cache.at || "", syncErrors: S.cache.errors || [], syncError, bridge: Boolean(process.env.DRIVE_BRIDGE_URL && process.env.DRIVE_BRIDGE_SECRET), on: cfg.ppOn } };
+    return { status: 200, j: { ok: true, items: items.map(ppView), folder: S.cache.folder, syncAt: S.cache.at || "", syncErrors: S.cache.errors || [], syncError, bridge: Boolean(process.env.DRIVE_BRIDGE_URL && process.env.DRIVE_BRIDGE_SECRET), on: cfg.ppOn, review: Boolean(cfg.ppReview) } };
   }
   if (op === "pp_img") {
     const name = String(body.name || "");
@@ -2434,6 +2725,8 @@ export async function autoAction(E, body, ctx = {}) {
       try { await db(E, "GET", `${t}?select=id&limit=1`); out.tables[t] = true; } catch (e) { out.tables[t] = !missingTable(e) && e.status !== 404 ? null : false; }
     }
     out.bot = T.bot ? await botRights(T) : { ok: false, why: "немає TELEGRAM_BOT_TOKEN у Vercel" };
+    // a10: гілки лише для читання — скільки прибрано й остання помилка (без ідентифікаторів людей).
+    try { const ro = await getKV(E, "auto_ro", {}); out.ro = { n: Number(ro.n) || 0, last: ro.last || null, err: ro.err || null }; } catch { out.ro = { n: 0, last: null, err: null }; }
     try { out.wl = await wlCounts(E); } catch { out.wl = {}; }
     return { status: 200, j: out };
   }
@@ -2506,7 +2799,7 @@ export default async function handler(req, res) {
     out["налаштування"] = au.stored ? "збережено" : "типові (ще не змінювались)";
     out["гілка анонсів"] = au.cfg.annTopic ? "вказано" : "не вказано";
     out["гілка розкладу"] = au.cfg.schedTopic ? "вказано" : "не вказано";
-    out["увімкнено"] = ["annOn", "schedOn", "ppOn", "ppAnons", "ppFakty", "ppZvit", "ppKal", "ppCopy", "ppManual", "remindOn", "noteOn", "lastCallOn", "extOn", "minOn", "wlOn", "weekOn", "fbOn", "backupOn"].filter((k) => au.cfg[k]).join(", ");
+    out["увімкнено"] = ["annOn", "schedOn", "ppOn", "ppAnons", "ppFakty", "ppZvit", "ppKal", "ppCopy", "ppManual", "ppReview", "roOn", "remindOn", "noteOn", "lastCallOn", "extOn", "minOn", "wlOn", "weekOn", "fbOn", "backupOn"].filter((k) => au.cfg[k]).join(", ");
     try {
       const S = await ppLoad(E);
       out["готові пости"] = S.cache.at ? `тека переглянута ${S.cache.at.slice(0, 16).replace("T", " ")} UTC · постів ${Object.keys(S.cache.drafts || {}).length}` : "тека ще не переглядалась";

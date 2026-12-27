@@ -1,4 +1,11 @@
-// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g11 ═══
+// ═══ Tropa Club · api/tg.js · ВЕРСІЯ g12 ═══
+// g12 (v183) — ГІЛКИ ЛИШЕ ДЛЯ ЧИТАННЯ І ПЕРЕВІРКА ПОСТІВ У TELEGRAM (логіка — у
+//      api/auto.js, a10):
+//      • повідомлення в групі спершу йде в roGuard: у гілках анонсів і
+//        календаря повідомлення учасника бот видаляє (і пояснює людині в
+//        особистих); пости власника й адміністраторів ідуть далі, як раніше;
+//      • кнопки під постом на перевірці — «✅ Затвердити» (ppa:…) і
+//        «🔁 Переробити» (ppr:…) — ідуть у ppTgButton разом із «✏️ Змінити текст».
 // g11 (v179) — ФОТО НА ДИСКУ ЛИШЕ ДЛЯ УЧАСНИКІВ. Тека архіву на Google Диску
 //      більше не відкрита за посиланням, тож перелік альбомів і файлів
 //      застосунок бере тут, а не з Диска напряму:
@@ -157,10 +164,10 @@
 
 import crypto from "crypto";
 import zlib from "zlib";
-import { autoAction, loadAuto, wlMe, wlJoin, wlLeave, wlGate, wlPromote, fbMe, fbSend, missingTable as autoMissing, ppTgButton, ppTgMessage, ppTgGroup } from "./auto.js";
+import { autoAction, loadAuto, wlMe, wlJoin, wlLeave, wlGate, wlPromote, fbMe, fbSend, missingTable as autoMissing, ppTgButton, ppTgMessage, ppTgGroup, roGuard } from "./auto.js";
 
 export const config = { maxDuration: 30 };
-export const VERSION = "g11";
+export const VERSION = "g12";
 
 // g6: початок запису — понеділок о 18:00 «за два тижні» (берлінський час).
 // Те саме правило — openDayOf у push-cron.js і bookingOpenDay у App.jsx.
@@ -694,14 +701,17 @@ export async function onUpdate(E, C, up) {
     } catch { /* звірка годинника наздожене */ }
     return null;
   }
-  // g9: «✏️ Змінити текст» під копією поста — правка тексту прямо в Telegram.
-  if (up && up.callback_query && /^ppe:/.test(String(up.callback_query.data || ""))) {
+  // g9: «✏️ Змінити текст» під копією поста — правка тексту прямо в Telegram;
+  // g12: «✅ Затвердити» й «🔁 Переробити» під постом на перевірці.
+  if (up && up.callback_query && /^pp[aer]:/.test(String(up.callback_query.data || ""))) {
     try { return await ppTgButton(E, { bot: C.bot, group: C.group }, up.callback_query); } catch { return null; }
   }
   if (up && up.callback_query) return onButton(E, C, up.callback_query);
   // g10: повідомлення й правки в групі — можливо, це пост організатора («Публікую сам»).
   const gm = up && (up.message || up.edited_message);
   if (gm && gm.chat && (gm.chat.type === "supergroup" || gm.chat.type === "group")) {
+    // g12: гілки анонсів і календаря — лише для читання: повідомлення учасника бот прибирає.
+    try { if (await roGuard(E, { bot: C.bot, group: C.group }, gm, Boolean(up.edited_message))) return null; } catch { /* далі, як завжди */ }
     try { await ppTgGroup(E, { bot: C.bot, group: C.group }, gm, Boolean(up.edited_message)); } catch { /* не наша справа */ }
     return null;
   }
