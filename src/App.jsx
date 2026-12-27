@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v182 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v183 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v182";
+const APP_VERSION = "v183";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -8947,6 +8947,26 @@ const ppBtnMain = { ...autoBtn, background: C.green, color: "#fff", border: `1.5
 const ppTa = { width: "100%", boxSizing: "border-box", border: `1px solid ${C.line}`, borderRadius: 10, padding: "9px 10px", fontSize: 14.5, fontFamily: "inherit", background: "#fff", color: C.ink, lineHeight: 1.45, resize: "vertical" };
 
 // v175: копія затвердженого поста — у приватному чаті організатора з ботом.
+// v183: пост (чи варіанти картинок) — у вашому чаті з ботом на перевірку.
+// Сервер (a10+) кладе в кожен пункт review: null — перевірку вимкнено чи вона
+// не потрібна, об'єкт — увімкнено. ppReviewOn — чи бот надсилає пости в Telegram.
+const ppReviewOn = (it) => Boolean(it && it.reviewOn);
+function PpReviewLine({ review }) {
+  const bad = review.state === "failed" || review.state === "retry";
+  const t = review.state === "sent"
+    ? (review.kind === "choice"
+      ? "Про варіанти картинок бот написав вам у Telegram. Оберіть тут — і Claude складе пост."
+      : "Цей пост — у вашому чаті з ботом: затвердити, змінити текст чи попросити переробити можна й там.")
+    : review.state === "wait"
+      ? "Бот надішле це вам у Telegram на перевірку протягом 5 хвилин."
+      : review.state === "retry"
+        ? `У Telegram на перевірку поки не надіслав: ${review.why}. Спробую ще раз за 5 хвилин.`
+        : review.state === "failed"
+          ? `У Telegram на перевірку не надіслав: ${review.why}. Затвердьте тут.`
+          : "";
+  if (!t) return null;
+  return <p data-pp="review" data-pp-review={review.state} style={{ margin: "0 0 8px", fontSize: 12.5, lineHeight: 1.5, color: bad ? C.rasp : C.inkSoft }}>📨 {t}</p>;
+}
 function PpCopyLine({ copy, manual }) {
   const bad = copy.state === "failed" || copy.state === "retry";
   // v178: «Публікую сам» — це вже не копія, а готовий пост для пересилання.
@@ -9063,10 +9083,10 @@ function PostDetail({ it, pin, onChanged }) {
           <div style={{ fontSize: 13, fontWeight: 800, color: C.inkSoft, margin: "10px 0 5px" }}>Ваша цитата (як є — я вставлю її в звіт цитатою):</div>
           <textarea data-pp="quote" value={quote} onChange={(e) => setQuote(e.target.value)} rows={2} disabled={Boolean(it.inputs && it.inputs.ready)} placeholder="Напр.: У тебя есть с собой глинтвейн?" style={ppTa} />
           {it.inputs && it.inputs.ready
-            ? <><p style={{ margin: "8px 0", fontSize: 13, color: C.greenDark, fontWeight: 700 }}>Передано Claude — звіт буде тут, щойно готовий.</p>
+            ? <><p style={{ margin: "8px 0", fontSize: 13, color: C.greenDark, fontWeight: 700 }}>{ppReviewOn(it) ? "Передано Claude — звіт зазвичай готовий протягом години: бот одразу надішле його вам у Telegram на перевірку." : "Передано Claude — звіт зазвичай готовий протягом години й з'явиться тут."}</p>
                 <button onClick={() => call("pp_inputs", { ready: false })} disabled={Boolean(busy)} style={autoBtn}>Змінити фото чи цитату</button></>
             : <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-                <button data-pp="inputs-ready" onClick={() => call("pp_inputs", { quote, ready: true }, "Передано — роблю звіт.")} disabled={Boolean(busy) || photos.length === 0} style={{ ...ppBtnMain, opacity: photos.length ? 1 : 0.55 }}><Send size={14} /> Готово — передати Claude</button>
+                <button data-pp="inputs-ready" onClick={() => call("pp_inputs", { quote, ready: true }, "Передано — звіт зазвичай готовий протягом години.")} disabled={Boolean(busy) || photos.length === 0} style={{ ...ppBtnMain, opacity: photos.length ? 1 : 0.55 }}><Send size={14} /> Готово — передати Claude</button>
                 {quote !== ((it.inputs && it.inputs.quote) || "") && <button onClick={() => call("pp_inputs", { quote }, "Цитату збережено.")} disabled={Boolean(busy)} style={autoBtn}>Зберегти цитату</button>}
               </div>}
         </div>
@@ -9100,7 +9120,7 @@ function PostDetail({ it, pin, onChanged }) {
             </div>
           )}
           {it.status === "claude_post" && <p style={{ margin: 0, fontSize: 13, color: C.greenDark, fontWeight: 700 }}>Обрано — роблю дизайн і текст.</p>}
-          {it.status === "claude_rework" && it.rework && <p data-pp="rework-opts" style={{ margin: 0, fontSize: 13, color: C.greenDark, fontWeight: 700, lineHeight: 1.5 }}>Готую інше: «{it.rework.comment}». Нова версія з'явиться після найближчої сесії Claude (~10:20 чи ~20:20).</p>}
+          {it.status === "claude_rework" && it.rework && <p data-pp="rework-opts" style={{ margin: 0, fontSize: 13, color: C.greenDark, fontWeight: 700, lineHeight: 1.5 }}>Готую інше: «{it.rework.comment}». Нова версія — зазвичай протягом години.</p>}
         </div>
       )}
 
@@ -9139,6 +9159,7 @@ function PostDetail({ it, pin, onChanged }) {
               </div>
             </>
           )}
+          {mode === "" && it.status === "need_approval" && it.review && it.review.state && <div style={{ marginTop: 10 }}><PpReviewLine review={it.review} /></div>}
           {mode === "" && it.status === "need_approval" && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
               <button data-pp="approve" onClick={() => call("pp_approve", {}, it.manual ? "Затверджено — готовий пост за кілька хвилин прийде в чат з ботом." : `Затверджено — вийде ${ppWhen(it)}.`)} disabled={Boolean(busy) || !d.image.ready} style={{ ...ppBtnMain, opacity: d.image.ready ? 1 : 0.55 }}><Check size={14} /> Затвердити</button>
@@ -9182,14 +9203,14 @@ function PostDetail({ it, pin, onChanged }) {
               {it.pub.manual && it.pub.by === "you-mark" ? <button data-pp="unmark" onClick={() => call("pp_unmark", {}, "Позначку знято.")} disabled={Boolean(busy)} style={{ ...autoBtn, marginTop: 8 }}>Скасувати позначку</button> : null}
             </p>
           )}
-          {it.status === "claude_rework" && it.rework && <p style={{ margin: "10px 0 0", fontSize: 13, color: C.inkSoft, lineHeight: 1.5 }}>Переробляю: «{it.rework.comment}»</p>}
+          {it.status === "claude_rework" && it.rework && <p style={{ margin: "10px 0 0", fontSize: 13, color: C.inkSoft, lineHeight: 1.5 }}>Переробляю: «{it.rework.comment}». Нова версія — зазвичай протягом години{ppReviewOn(it) ? ", бот надішле її вам у Telegram" : ""}.</p>}
         </div>
       )}
 
       {it.status === "published" && it.pub && !d && <p style={{ margin: 0, fontSize: 13.5, color: C.greenDark, fontWeight: 700 }}>Опубліковано {tgWhen(it.pub.at)}{it.pub.text ? " (текстом, без картинки)" : ""}.</p>}
       {it.status === "claude_new" && (
         <p data-pp="working" style={{ margin: 0, fontSize: 13.5, color: C.inkSoft, lineHeight: 1.5 }}>
-          {it.kind === "zvit" ? "Фото й цитату отримав — роблю звіт." : it.kind === "kalendar" ? "Список затверджено — підбираю фон місяця й роблю календар." : "Шукаю й генерую картинки — покажу кілька варіантів на вибір."}
+          {it.kind === "zvit" ? "Фото й цитату отримав — роблю звіт (зазвичай протягом години)." : it.kind === "kalendar" ? "Список затверджено — підбираю фон місяця й роблю календар." : "Шукаю й генерую картинки — покажу кілька варіантів на вибір."}
         </p>
       )}
 
@@ -9289,7 +9310,7 @@ function PostsPanel({ pin, openSignal }) {
             showOld ? group("Опубліковано й минулі", rest, "rest")
               : <button data-pp="show-old" onClick={() => setShowOld(true)} style={{ border: "none", background: "none", color: C.greenDark, fontSize: 13, fontWeight: 800, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", padding: "12px 0 0" }}>Опубліковано й минулі ({rest.length})</button>
           )}
-          <p style={{ margin: "12px 0 0", fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Я беруся за пости щодня близько 10:20 і 20:20 (звіт — у вечірню сесію, тож фото й цитату додайте до 20:00). Готове з'являється тут протягом 15 хвилин, і вам приходить сповіщення.</p>
+          <p data-pp="schedule" style={{ margin: "12px 0 0", fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Я перевіряю «Готові пости» щогодини й беруся за все, що чекає, — звіт першим. Зазвичай пост готовий протягом години після того, як ви передали фото й цитату чи попросили переробити.{data && data.review ? " Готовий пост бот одразу надсилає вам у Telegram на перевірку, і він з'являється тут." : " Готове з'являється тут, і вам приходить сповіщення."}</p>
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             <button data-pp="refresh" onClick={() => load(true)} disabled={loading} style={{ flex: 1, border: `1px solid ${C.line}`, background: "#fff", color: C.greenDark, borderRadius: 10, padding: "9px", fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
               {loading ? <Loader2 size={14} /> : <RefreshCw size={14} />} Оновити
@@ -9331,12 +9352,13 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
     reload();
   };
   const botOn = Boolean(cfg && ((cfg.annOn && cfg.annTopic) || (cfg.schedOn && cfg.schedTopic) || (cfg.ppOn && (cfg.annTopic || cfg.schedTopic))));
-  const count = cfg ? [botOn, cfg.ppOn, cfg.noteOn, cfg.lastCallOn, cfg.extOn, cfg.remindOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn].filter(Boolean).length : 0;
+  const count = cfg ? [botOn, cfg.ppOn, cfg.noteOn, cfg.lastCallOn, cfg.extOn, cfg.remindOn, cfg.minOn, cfg.wlOn, cfg.weekOn, cfg.fbOn, cfg.backupOn, cfg.roOn].filter(Boolean).length : 0;
   const needTopics = Boolean(cfg && !cfg.annTopic && !cfg.schedTopic);
   const bot = ready ? auto.bot || {} : {};
   const sched = ready ? auto.sched || {} : {};
   const backup = ready ? auto.backup || {} : {};
   const week = ready ? auto.week || {} : {};
+  const ro = ready ? auto.ro || {} : {};   // v183: гілки лише для читання — лічильник і помилка
   const noTables = ready && auto.tables && (auto.tables.trip_waitlist === false || auto.tables.trip_feedback === false);
   const minStep = (d) => { if (cfg) toggle("minPeople", Math.max(1, Math.min(50, (Number(cfg.minPeople) || 3) + d))); };
   const sec = (title) => <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: 0.6, margin: "14px 0 0" }}>{title}</div>;
@@ -9348,7 +9370,7 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
         <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 700 }}>Автоматизації</span>
         {cfg && (
           <span data-auto="badge" style={{ fontSize: 11.5, fontWeight: 800, padding: "3px 8px", borderRadius: 20, background: needTopics ? "rgba(255,255,255,0.18)" : C.yellow, color: needTopics ? "#fff" : C.greenDark }}>
-            {needTopics ? "вкажи гілки" : `${count} з 11`}
+            {needTopics ? "вкажи гілки" : `${count} з 12`}
           </span>
         )}
         <span style={{ display: "flex", transform: open ? "rotate(90deg)" : "none", transition: "transform .2s" }}><ChevronRight size={16} /></span>
@@ -9389,6 +9411,16 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
                     <p style={{ margin: "5px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>{cfg.ppManual
                       ? "Щойно затвердите пост — бот надішле вам у чат з ботом готовий пост і коротку інструкцію. Ви пересилаєте його в гілку як заплановане (зі «Сховати ім'я відправника»), і пост стає вашим повідомленням: змінюєте його рідним редактором Telegram — і в «Запланованих», і після виходу. Бот сам упізнає пост у групі. Кнопку «Записатися» замінює посилання в тексті."
                       : "Вимкнено: бот публікує затверджені пости сам, у свій час. Змінити пост бота в Telegram можна лише через бота (відповіддю на копію)."}</p>
+                    {/* v183: нова версія поста — одразу вам у Telegram на перевірку. */}
+                    <div style={{ marginTop: 10 }}>
+                      <button data-auto-kind="ppReview" onClick={() => toggle("ppReview", !cfg.ppReview)} disabled={Boolean(busy)} aria-pressed={Boolean(cfg.ppReview)}
+                        style={{ border: `1.5px solid ${cfg.ppReview ? C.green : C.line}`, background: cfg.ppReview ? C.greenSoft : "#fff", color: cfg.ppReview ? C.greenDark : C.muted, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        {cfg.ppReview ? <Check size={12} /> : null}Готовий пост — мені на перевірку в Telegram
+                      </button>
+                      <p style={{ margin: "5px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>{cfg.ppReview
+                        ? "Щойно Claude підготує пост, бот протягом 5 хвилин надішле його вам у чат з ботом: картинка й текст так, як вийде, а під ними — «✅ Затвердити», «✏️ Змінити текст» і «🔁 Переробити». Варіанти картинок — коротким повідомленням (обираєте в застосунку). Уночі (22:00–08:00) — без звуку."
+                        : "Вимкнено: нові пости чекають на вас лише тут, у «Готових постах», і приходить сповіщення застосунку."}</p>
+                    </div>
                     {!cfg.ppManual && <div style={{ marginTop: 10 }}><button data-auto-kind="ppCopy" onClick={() => toggle("ppCopy", !cfg.ppCopy)} disabled={Boolean(busy)} aria-pressed={Boolean(cfg.ppCopy)}
                       style={{ border: `1.5px solid ${cfg.ppCopy ? C.green : C.line}`, background: cfg.ppCopy ? C.greenSoft : "#fff", color: cfg.ppCopy ? C.greenDark : C.muted, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
                       {cfg.ppCopy ? <Check size={12} /> : null}Копія мені в Telegram
@@ -9432,6 +9464,16 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
                 )}
                 {msg.sched && autoNote(msg.sched.ok, msg.sched.text, "sched")}
                 {msg.schedOn && autoNote(msg.schedOn.ok, msg.schedOn.text, "schedOn")}
+              </AutoRow>
+              {/* v183: гілки анонсів і календаря — лише для читання. */}
+              <AutoRow k="ro" icon={<Lock size={16} />} title="Гілки лише для читання" on={cfg.roOn} busy={busy === "roOn"} onChange={(v) => toggle("roOn", v)}
+                hint="У гілках «Анонси/звіти/інфо» і «Календар/розклад» бот одразу видаляє повідомлення учасників і раз на 12 годин пише людині в особисті (якщо вона колись відкривала бота), що ця гілка лише для читання і куди писати. Ваші повідомлення й повідомлення адміністраторів не чіпає. Самих учасників не обмежує: обмеження в Telegram діють на всю групу, а не на одну гілку.">
+                {cfg.roOn && needTopics && autoNote(null, "Спершу вкажіть гілки вище — «Гілка для анонсів» і «Гілка «Календар/розклад»».", "ro-topics")}
+                {cfg.roOn && bot.ok && bot.admin && bot.canDelete === false && autoNote(false, "Бот не може видаляти повідомлення. Telegram → група → Адміністратори → бот → увімкніть «Видаляти повідомлення».", "ro-right")}
+                {cfg.roOn && bot.ok && !bot.admin && autoNote(false, "Бот не адміністратор групи — видаляти повідомлення не зможе.", "ro-admin")}
+                {cfg.roOn && ro.err && ro.err.why && <p data-auto="ro-err" style={{ margin: "8px 0 0", fontSize: 12.5, color: C.rasp, lineHeight: 1.45 }}>Остання спроба {tgWhen(ro.err.at)}: {ro.err.why}.</p>}
+                {cfg.roOn && Number(ro.n) > 0 && <p data-auto="ro-stat" style={{ margin: "8px 0 0", fontSize: 12.5, color: C.muted, lineHeight: 1.45 }}>Прибрано повідомлень: {ro.n}{ro.last && ro.last.at ? ` · останнє ${tgWhen(ro.last.at)}` : ""}.</p>}
+                {msg.roOn && autoNote(msg.roOn.ok, msg.roOn.text, "roOn")}
               </AutoRow>
 
               {sec("Учасники")}
