@@ -1,4 +1,4 @@
-// ═══ Tropa Club · App.jsx · ВЕРСІЯ v183 ═══
+// ═══ Tropa Club · App.jsx · ВЕРСІЯ v184 ═══
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   MapPin, Clock, Cloud, Coffee, Mountain, Train, ChevronRight,
@@ -35,7 +35,7 @@ const LANGS = [
 const SIGNUP_TELEGRAM = "@Sku_la";
 // Позначка версії — біля напису ОРГАНІЗАТОР, щоб одразу було видно,
 // чи на сайті свіжа збірка.
-const APP_VERSION = "v183";
+const APP_VERSION = "v184";
 
 // ── Шрифти (v165; з v167 — Nunito Sans) ─────────────────────────────
 // Увесь застосунок — Nunito Sans (v167, так попросив організатор; у
@@ -9336,12 +9336,13 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
   const setCfg = (c) => setAuto((a) => ({ ...(a || {}), cfg: c }));
   const toggle = async (k, v) => {
     if (!cfg || busy) return;
+    const prev = cfg[k];   // v184: не збереглось — повертаємо те, що було (і для «щоразу / лише вперше»)
     setBusy(k);
     setAuto((a) => ({ ...a, cfg: { ...a.cfg, [k]: v } }));
     const r = await autoApi(pin, "set", { patch: { [k]: v } });
     setBusy("");
     if (r.status === 200 && r.j && r.j.ok) { setCfg(r.j.cfg); setMsg((m) => ({ ...m, [k]: null })); }
-    else { setAuto((a) => ({ ...a, cfg: { ...a.cfg, [k]: !v } })); setMsg((m) => ({ ...m, [k]: { ok: false, text: `Не збереглось: ${(r.j && r.j.error) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` } })); }
+    else { setAuto((a) => ({ ...a, cfg: { ...a.cfg, [k]: prev } })); setMsg((m) => ({ ...m, [k]: { ok: false, text: `Не збереглось: ${(r.j && r.j.error) || `сервер відповів ${r.status || "— немає зв'язку"}`}.` } })); }
   };
   const run = async (op, key, okText) => {
     setBusy(key); setMsg((m) => ({ ...m, [key]: null }));
@@ -9467,7 +9468,24 @@ function AutomationsPanel({ pin, auto, setAuto, reload }) {
               </AutoRow>
               {/* v183: гілки анонсів і календаря — лише для читання. */}
               <AutoRow k="ro" icon={<Lock size={16} />} title="Гілки лише для читання" on={cfg.roOn} busy={busy === "roOn"} onChange={(v) => toggle("roOn", v)}
-                hint="У гілках «Анонси/звіти/інфо» і «Календар/розклад» бот одразу видаляє повідомлення учасників і раз на 12 годин пише людині в особисті (якщо вона колись відкривала бота), що ця гілка лише для читання і куди писати. Ваші повідомлення й повідомлення адміністраторів не чіпає. Самих учасників не обмежує: обмеження в Telegram діють на всю групу, а не на одну гілку.">
+                hint="У гілках «Анонси/звіти/інфо» і «Календар/розклад» бот одразу видаляє повідомлення учасників і тут же пише людині в особисті: «Ви написали не в ту гілку…», куди писати, і копію її тексту, щоб не набирати заново (це можливо, лише якщо людина колись відкривала бота). Ваші повідомлення й повідомлення адміністраторів не чіпає. Самих учасників не обмежує: обмеження в Telegram діють на всю групу, а не на одну гілку.">
+                {cfg.roOn && (
+                  <div data-auto="ro-dm" style={{ marginTop: 8 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 800, color: C.inkSoft, marginBottom: 6 }}>Пояснення в особистих:</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {[["each", "Після кожного видалення"], ["once", "Лише перший раз"]].map(([v, n]) => {
+                        const on = (cfg.roDm || "each") === v;
+                        return (
+                          <button key={v} data-auto-rodm={v} onClick={() => { if (!on) toggle("roDm", v); }} disabled={Boolean(busy)} aria-pressed={on}
+                            style={{ border: `1.5px solid ${on ? C.green : C.line}`, background: on ? C.greenSoft : "#fff", color: on ? C.greenDark : C.muted, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            {on ? <Check size={12} /> : null}{n}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {msg.roDm && autoNote(msg.roDm.ok, msg.roDm.text, "roDm")}
+                  </div>
+                )}
                 {cfg.roOn && needTopics && autoNote(null, "Спершу вкажіть гілки вище — «Гілка для анонсів» і «Гілка «Календар/розклад»».", "ro-topics")}
                 {cfg.roOn && bot.ok && bot.admin && bot.canDelete === false && autoNote(false, "Бот не може видаляти повідомлення. Telegram → група → Адміністратори → бот → увімкніть «Видаляти повідомлення».", "ro-right")}
                 {cfg.roOn && bot.ok && !bot.admin && autoNote(false, "Бот не адміністратор групи — видаляти повідомлення не зможе.", "ro-admin")}
