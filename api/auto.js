@@ -1,4 +1,11 @@
-// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a10 ═══
+// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a11 ═══
+// a11 (v184) — ПОЯСНЕННЯ ОДРАЗУ ПІСЛЯ ВИДАЛЕННЯ. Андрій (28.12): бот має писати
+//   людині не «раз на 12 годин», а одразу після того, як видалив повідомлення, —
+//   «тільки один раз, більше не треба. Або кожен раз одразу після кожної спроби».
+//   Тепер це перемикач roDm: "each" (за замовчуванням) — після кожного видалення
+//   (і після зміненого старого повідомлення теж), "once" — лише вперше (запам'ятовуємо
+//   лише ті пояснення, що дійшли, — не дійшло, спробуємо наступного разу). Текст:
+//   «Ви написали не в ту гілку…» + копія тексту людини, щоб не набирати заново.
 // a10 (v183) — НА ПЕРЕВІРКУ ОДРАЗУ Й ГІЛКИ ЛИШЕ ДЛЯ ЧИТАННЯ.
 //   • ppReview (ppReview, увімкнено): щойно в теці з'являється нова версія —
 //     готовий пост чи варіанти картинок, — годинник (за ≤5 хв) надсилає її
@@ -114,7 +121,7 @@
 // Телефони напряму ці таблиці не читають: лише сервер, службовим ключем.
 // ═══════════════════════════════════════════════════════════════════
 
-export const AUTO_VERSION = "a10";
+export const AUTO_VERSION = "a11";
 const TZ = "Europe/Berlin";
 const TG = "https://api.telegram.org";
 
@@ -130,6 +137,7 @@ export const AUTO_DEFAULTS = Object.freeze({
   ppManual: true,                              // a9: «Публікую сам» — бот не публікує, шле готовий пост для пересилання
   ppReview: true,                              // a10: нова версія поста — одразу організаторові в Telegram на перевірку
   roOn: true,                                  // a10: гілки анонсів і календаря — лише для читання (повідомлення учасників бот видаляє)
+  roDm: "each",                                // a11: пояснення в особистих — "each" після кожного видалення, "once" лише вперше
   remindOn: true,                            // v174: субота першого тижня запису, 18:00 — «Ще можна записатися»
   noteOn: true,                                // v170: #примітка «поїздка 100% відбудеться» — відповідь на анонс
   lastCallOn: true,                            // v170: #нагадування напередодні дедлайну о 18:00 — відповідь на анонс
@@ -260,7 +268,7 @@ export function normCfg(raw) {
   return {
     annOn: b("annOn"), annTopic: intIn(r.annTopic, 0, 2147483647, 0), annLink: clean(r.annLink, 200),
     thanksOn: b("thanksOn"),
-    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), ppCopy: b("ppCopy"), ppManual: b("ppManual"), ppReview: b("ppReview"), roOn: b("roOn"), remindOn: b("remindOn"), noteOn: b("noteOn"), lastCallOn: b("lastCallOn"), extOn: b("extOn"),
+    ppOn: b("ppOn"), ppAnons: b("ppAnons"), ppFakty: b("ppFakty"), ppZvit: b("ppZvit"), ppKal: b("ppKal"), ppCopy: b("ppCopy"), ppManual: b("ppManual"), ppReview: b("ppReview"), roOn: b("roOn"), roDm: r.roDm === "once" ? "once" : "each", remindOn: b("remindOn"), noteOn: b("noteOn"), lastCallOn: b("lastCallOn"), extOn: b("extOn"),
     schedOn: b("schedOn"), schedTopic: intIn(r.schedTopic, 0, 2147483647, 0), schedLink: clean(r.schedLink, 200),
     minOn: b("minOn"), minPeople: intIn(r.minPeople, 1, 50, AUTO_DEFAULTS.minPeople), minHour: intIn(r.minHour, 6, 22, AUTO_DEFAULTS.minHour),
     wlOn: b("wlOn"), weekOn: b("weekOn"), fbOn: b("fbOn"), backupOn: b("backupOn"),
@@ -1780,16 +1788,16 @@ async function ppRvAfter(E, T, key) {
 // Андрій (27.12): «бот має обмежувати або видаляти будь-які повідомлення,
 // які учасники надсилають у гілки «Анонси/звіти/інфо» та «Календар/розклад»,
 // тому що ці гілки тільки для читання». Бот одразу видаляє там повідомлення
-// учасників і раз на 12 годин пише людині в особисті, куди писати (якщо вона
-// колись відкривала бота). Не чіпає: власника й адміністраторів, повідомлення
+// учасників і одразу пише людині в особисті, куди писати (якщо вона колись
+// відкривала бота): після кожного видалення чи лише вперше — перемикач roDm (a11). Не чіпає: власника й адміністраторів, повідомлення
 // від імені групи, автоматичні пересилання з каналу, ботів і службові
 // повідомлення. Саму людину не обмежує: обмеження в Telegram діють на всю
 // групу, а не на одну гілку. Потрібне право бота «Видаляти повідомлення».
 // Лічильник і остання помилка — tg_settings «auto_ro».
 let RO_ADM = { at: 0, ids: null };
 const RO_ADM_MIN = 10;          // список адміністраторів пам'ятаємо 10 хв
-const RO_DM_H = 12;             // пояснення одній людині — не частіше ніж раз на 12 год
-const RO_DM_KEEP = 200;
+const RO_DM_KEEP = 500;          // a11: кому пояснення вже дійшло (для «лише вперше»)
+const RO_QUOTE = 700;            // a11: копія тексту людини в поясненні — до 700 знаків
 const RO_CONTENT = ["text", "photo", "video", "animation", "document", "audio", "voice", "video_note", "sticker", "poll", "contact", "location", "venue", "dice", "story", "game", "paid_media", "checklist"];
 async function roAdmins(T) {
   if (RO_ADM.ids && Date.now() - RO_ADM.at < RO_ADM_MIN * 60000) return RO_ADM.ids;
@@ -1831,11 +1839,16 @@ export async function roGuard(E, T, msg, edited = false) {
   }
   const dm = { ...(ro.dm || {}) };
   let told = false;
-  if (!asChannel && !edited && !(dm[uid] && Date.now() - Date.parse(dm[uid]) < RO_DM_H * 3600000)) {
+  // a11: пояснення — одразу після видалення: щоразу (roDm "each") чи лише вперше ("once").
+  // Записуємо лише ті, що дійшли: людина ще не відкривала бота — спробуємо наступного разу.
+  const once = c.cfg.roDm === "once";
+  if (!asChannel && !(once && dm[uid])) {
+    const own = String(msg.text != null ? msg.text : msg.caption != null ? msg.caption : "").trim();
+    const quote = own ? `\n\nВаш текст — щоб не набирати заново:\n«${own.length > RO_QUOTE ? `${own.slice(0, RO_QUOTE)}…` : own}»` : "";
     const j = await tgCall(T.bot, "sendMessage", { chat_id: uid, link_preview_options: NO_PREVIEW,
-      text: `Ваше повідомлення в гілці «${roTopicName(c.cfg, thread)}» групи Tropa Club прибрано: ця гілка лише для читання — там тільки анонси, звіти й розклад від організатора.\n\nЗапитання й коментарі пишіть, будь ласка, в інші гілки групи або організатору в особисті.` }, 8000);
+      text: `Ви написали не в ту гілку 🙂 Гілка «${roTopicName(c.cfg, thread)}» групи Tropa Club — лише для читання: там тільки анонси, звіти й розклад від організатора, тому ваше повідомлення прибрано.\n\nЗапитання й коментарі пишіть, будь ласка, в інші гілки групи або організатору в особисті.${quote}` }, 8000);
     told = Boolean(j && j.ok);
-    dm[uid] = at;
+    if (told) dm[uid] = at;
   }
   const keep = Object.entries(dm).sort((a, b) => (String(a[1]) < String(b[1]) ? 1 : -1)).slice(0, RO_DM_KEEP);
   await putKV(E, "auto_ro", { n: (Number(ro.n) || 0) + 1, last: { at, thread, told }, dm: Object.fromEntries(keep) }).catch(() => {});
