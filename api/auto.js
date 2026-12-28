@@ -1,4 +1,10 @@
-// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a11 ═══
+// ═══ Tropa Club · api/auto.js · ВЕРСІЯ a12 ═══
+// a12 (v185) — ТЕКСТ ПОЯСНЕННЯ ВІД АНДРІЯ (28.12): «Гілка «Анонси/звіти/інфо» групи
+//   Tropa Club — лише для читання 🙂. Усі повідомлення/питання/коментарі пиши в гілку
+//   «Чат».» (для «Календар/розклад» — так само, зі своєю назвою). Якщо в повідомленні
+//   людини був текст (чи підпис під фото), далі рядок «Твоє повідомлення — щоб не
+//   писати заново, просто скопіюй його:», а сам текст — ОКРЕМИМ повідомленням, як є
+//   (з жирним, курсивом, посиланнями), щоб його можна було утримати → «Копіювати».
 // a11 (v184) — ПОЯСНЕННЯ ОДРАЗУ ПІСЛЯ ВИДАЛЕННЯ. Андрій (28.12): бот має писати
 //   людині не «раз на 12 годин», а одразу після того, як видалив повідомлення, —
 //   «тільки один раз, більше не треба. Або кожен раз одразу після кожної спроби».
@@ -121,7 +127,7 @@
 // Телефони напряму ці таблиці не читають: лише сервер, службовим ключем.
 // ═══════════════════════════════════════════════════════════════════
 
-export const AUTO_VERSION = "a11";
+export const AUTO_VERSION = "a12";
 const TZ = "Europe/Berlin";
 const TG = "https://api.telegram.org";
 
@@ -1797,7 +1803,10 @@ async function ppRvAfter(E, T, key) {
 let RO_ADM = { at: 0, ids: null };
 const RO_ADM_MIN = 10;          // список адміністраторів пам'ятаємо 10 хв
 const RO_DM_KEEP = 500;          // a11: кому пояснення вже дійшло (для «лише вперше»)
-const RO_QUOTE = 700;            // a11: копія тексту людини в поясненні — до 700 знаків
+// a12: копія тексту людини — окремим повідомленням; форматування — лише безпечне
+// (custom_emoji боту без Fragment-імені Telegram не дозволяє, згадки й посилання
+// він підсвітить сам).
+const RO_ENT_OK = new Set(["bold", "italic", "underline", "strikethrough", "spoiler", "code", "pre", "text_link", "blockquote", "expandable_blockquote"]);
 const RO_CONTENT = ["text", "photo", "video", "animation", "document", "audio", "voice", "video_note", "sticker", "poll", "contact", "location", "venue", "dice", "story", "game", "paid_media", "checklist"];
 async function roAdmins(T) {
   if (RO_ADM.ids && Date.now() - RO_ADM.at < RO_ADM_MIN * 60000) return RO_ADM.ids;
@@ -1843,12 +1852,19 @@ export async function roGuard(E, T, msg, edited = false) {
   // Записуємо лише ті, що дійшли: людина ще не відкривала бота — спробуємо наступного разу.
   const once = c.cfg.roDm === "once";
   if (!asChannel && !(once && dm[uid])) {
-    const own = String(msg.text != null ? msg.text : msg.caption != null ? msg.caption : "").trim();
-    const quote = own ? `\n\nВаш текст — щоб не набирати заново:\n«${own.length > RO_QUOTE ? `${own.slice(0, RO_QUOTE)}…` : own}»` : "";
+    const own = msg.text != null ? String(msg.text) : msg.caption != null ? String(msg.caption) : "";
+    const hasOwn = own.trim().length > 0;
     const j = await tgCall(T.bot, "sendMessage", { chat_id: uid, link_preview_options: NO_PREVIEW,
-      text: `Ви написали не в ту гілку 🙂 Гілка «${roTopicName(c.cfg, thread)}» групи Tropa Club — лише для читання: там тільки анонси, звіти й розклад від організатора, тому ваше повідомлення прибрано.\n\nЗапитання й коментарі пишіть, будь ласка, в інші гілки групи або організатору в особисті.${quote}` }, 8000);
+      text: `Гілка «${roTopicName(c.cfg, thread)}» групи Tropa Club — лише для читання 🙂. Усі повідомлення/питання/коментарі пиши в гілку «Чат».${hasOwn ? "\n\nТвоє повідомлення — щоб не писати заново, просто скопіюй його:" : ""}` }, 8000);   // a12: текст Андрія
     told = Boolean(j && j.ok);
     if (told) dm[uid] = at;
+    // a12: сам текст — окремим повідомленням, як людина його написала.
+    if (told && hasOwn) {
+      const ents = (Array.isArray(msg.text != null ? msg.entities : msg.caption_entities) ? (msg.text != null ? msg.entities : msg.caption_entities) : [])
+        .filter((e) => e && RO_ENT_OK.has(e.type));
+      let k = await tgCall(T.bot, "sendMessage", { chat_id: uid, text: own, link_preview_options: NO_PREVIEW, ...(ents.length ? { entities: ents } : {}) }, 8000);
+      if (!(k && k.ok) && ents.length) k = await tgCall(T.bot, "sendMessage", { chat_id: uid, text: own, link_preview_options: NO_PREVIEW }, 8000);   // форматування не прийняв — простим текстом
+    }
   }
   const keep = Object.entries(dm).sort((a, b) => (String(a[1]) < String(b[1]) ? 1 : -1)).slice(0, RO_DM_KEEP);
   await putKV(E, "auto_ro", { n: (Number(ro.n) || 0) + 1, last: { at, thread, told }, dm: Object.fromEntries(keep) }).catch(() => {});
